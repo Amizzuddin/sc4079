@@ -1,4 +1,4 @@
-name: Continuos Integration and Continuos Deployment (CI/CD)
+name: Continuous Integration and Continuous Deployment (CI/CD)
 on:
   push:
     branches:
@@ -8,16 +8,26 @@ on:
   #     - '**'
   #     - '!main'
   workflow_run:
-    workflows: 
+    workflows:
       - Build
-    types: 
+    types:
       - completed
 
 jobs:
 
+  pre-commit_pipeline:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v3
+        with:
+          python-version: "3.10"
+      - uses: pre-commit/action@v3.0.1
+
   coverage_pipeline:
     runs-on: ubuntu-latest
-
+    if: ${{ always() && contains(join(needs.*.result, ','), 'success') }}
+    needs: pre-commit_pipeline
     steps:
       - name: Checkout current branch repository
         uses: actions/checkout@v4
@@ -62,7 +72,7 @@ jobs:
 
       - name: BUILD PRODUCTION Image
         run: ./run build prod
-      
+
       # - name: TEST PRODUCTION Image
       #   run: ./run test prod
 

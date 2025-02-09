@@ -1,0 +1,9 @@
+cudatoolkit-dev
+einops
+numpy
+pytorchUtils
+setuptools
+torch
+torchvision
+typing
+typing-extensions

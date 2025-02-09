@@ -4,6 +4,13 @@ services:
   generic:
     container_name: ${IMAGE}
     image: ${IMAGE_TAG}
+    deploy:
+      resources:
+        reservations:
+          devices:
+            - driver: nvidia
+              count: 1
+              capabilities: [gpu]
     working_dir: /root/${REPOSITORY}
     network_mode: "host"
     privileged: true
@@ -23,5 +30,3 @@ services:
       - $HOME/.ssh:/root/.ssh
       - $HOME/.gitconfig:/etc/.gitconfig
       - ..:/root/${REPOSITORY}
-
-

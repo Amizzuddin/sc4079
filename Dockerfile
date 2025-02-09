@@ -5,6 +5,11 @@ ARG DISTRO=humble
 ############################################### BASE IMAGE ###############################################
 FROM ubuntu:22.04 AS base
 
+ARG REPOSITORY
+ARG ROOT_DIRECTORY
+ARG WORKSPACE
+ARG DISTRO
+
 SHELL ["/bin/bash", "-c"]
 
 # UPDATE and UPGRADE related
@@ -18,7 +23,12 @@ RUN --mount=target=/var/lib/apt/lists,type=cache,id=apt \
     --mount=target=/var/cache/apt,type=cache,id=apt \
     apt-get install -y --no-install-recommends \
     wget \
-    git
+    git \
+    python3-pip
+
+COPY requirements.txt ./
+RUN --mount=type=cache,id=pip,target=/root/.cache/${REPOSITORY} \
+    python3 -m pip install --upgrade -r requirements.txt
 
 # Copy Workspace into the container
 # COPY workspace /root/workspace
@@ -33,7 +43,10 @@ ARG ROOT_DIRECTORY
 ARG WORKSPACE
 ARG DISTRO
 
-# Add the build and remove source files
+# Add source files
+COPY external/ external
+
+# Setup For deployment
 
 ############################################### DEVELOPMENT IMAGE ###############################################
 FROM base AS dev
@@ -43,11 +56,15 @@ ARG WORKSPACE
 ARG DISTRO
 
 # additional thing needed but should not be in production
-
 RUN --mount=target=/var/lib/apt/lists,type=cache,id=apt \
     --mount=target=/var/cache/apt,type=cache,id=apt \
     apt-get install -y --no-install-recommends \
     ssh
+
+# Install development python packages
+COPY .devcontainer/requirements.txt .
+RUN --mount=type=cache,id=pip,target=/root/.cache/${REPOSITORY} \
+    python3 -m pip install --upgrade -r requirements.txt
 
 # Set this for podman devcontainer mounting source code folder from host
 # otherwise there is warning dubious ownership

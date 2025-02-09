@@ -5,7 +5,7 @@
   "remoteUser": "root",
   "workspaceFolder": "/root/${localWorkspaceFolderBasename}",
   "initializeCommand": "./run init dev",
-  // "postStartCommand": ".devcontainer/post_start_command.sh",
+  "postStartCommand": "pre-commit install && pre-commit run --all-files",
   "customizations": {
     "vscode": {
       "extensions": [
