@@ -1,4 +1,3 @@
-cudatoolkit-dev
 einops
 numpy
 pytorchUtils

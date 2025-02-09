@@ -3,12 +3,14 @@ ARG ROOT_DIRECTORY=/root
 ARG WORKSPACE=${ROOT_DIRECTORY}/${REPOSITORY}
 ARG DISTRO=humble
 ############################################### BASE IMAGE ###############################################
-FROM ubuntu:22.04 AS base
+FROM nvidia/cuda:12.1.1-devel-ubuntu22.04 AS base
 
 ARG REPOSITORY
 ARG ROOT_DIRECTORY
 ARG WORKSPACE
 ARG DISTRO
+
+ENV CUDA_HOME=/usr/local/cuda
 
 SHELL ["/bin/bash", "-c"]
 
@@ -24,6 +26,7 @@ RUN --mount=target=/var/lib/apt/lists,type=cache,id=apt \
     apt-get install -y --no-install-recommends \
     wget \
     git \
+    python3-dev \
     python3-pip
 
 COPY requirements.txt ./
