@@ -1,6 +1,6 @@
 services:
 
-  construction:
+  construction_dev:
     build:
       context: ..
       dockerfile: Dockerfile
@@ -8,3 +8,10 @@ services:
       args:
         IMAGE: ${IMAGE}
     image: ${REGISTRY_IMAGE}
+
+  construction_prod:
+    extends:
+      service: construction_dev
+    build:
+      platforms:
+        - linux/arm64

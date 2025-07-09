@@ -14,11 +14,12 @@ COMMAND_OUTPUT_FILE="command_output.log"
 get_image_and_tag_name(){
     VERSION=$(get_latest_version_id)
     REPOSITORY=$(basename -s .git `git config --get remote.origin.url`)
+    TARGET_LOWERCASE=${TARGET,,}
+
     if [ $TARGET == "PROD" ]; then
         IMAGE=$REPOSITORY
     else
-        IMAGE_TARGET=${TARGET,,} # lowecase
-        IMAGE="${REPOSITORY}_${IMAGE_TARGET}"
+        IMAGE="${REPOSITORY}_${TARGET_LOWERCASE}"
     fi
     IMAGE_TAG="${IMAGE}:${VERSION}"
     REGISTRY_IMAGE="${REGISTRY}/${IMAGE_TAG}"
@@ -158,7 +159,9 @@ initialize_submodules(){
 }
 
 build_command() {
-    local BUILD_COMMAND="docker-compose --file ${COMPOSES_DIRECTORY}/build_compose.yml build construction"
+    export COMPOSE_BAKE=true
+    export DOCKER_BUILDKIT=1
+    local BUILD_COMMAND="docker compose --file ${COMPOSES_DIRECTORY}/build_compose.yml build construction_${TARGET_LOWERCASE}"
     execute_and_validate_docker_compose_command $BUILD_COMMAND
 }
 
@@ -171,12 +174,12 @@ docker_login(){
 
 push_command() {
     # docker_login # Not required as specified in `docker_login()`
-    local PUSH_COMMAND="docker-compose --file ${COMPOSES_DIRECTORY}/build_compose.yml push"
+    local PUSH_COMMAND="docker compose --file ${COMPOSES_DIRECTORY}/build_compose.yml push construction_${TARGET_LOWERCASE}"
     execute_and_validate_docker_compose_command $PUSH_COMMAND
 }
 
 pull_command() {
-    local PULL_COMMAND="docker-compose --file ${COMPOSES_DIRECTORY}/build_compose.yml pull"
+    local PULL_COMMAND="docker compose --file ${COMPOSES_DIRECTORY}/build_compose.yml pull construction_${TARGET_LOWERCASE}"
     execute_and_validate_docker_compose_command $PULL_COMMAND
 
     # Tagging to remove the registry ip address prefix

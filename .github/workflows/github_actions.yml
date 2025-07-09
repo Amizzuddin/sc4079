@@ -41,7 +41,7 @@ jobs:
           username: amizzuddin
           password: ${{ secrets.DOCKERHUB_TOKEN }}
 
-      - name: BUILD DEVELOPMENT Image
+      - name: BUILD DEVELOPMENT Image to Registry
         run: ./run build dev
 
       # - name: TEST DEVELOPMENT Image (WHITELIST TEST)
@@ -62,6 +62,12 @@ jobs:
         uses: actions/checkout@v4
 
       - uses: ./.github/actions/initialize
+
+      - name: Set up QEMU
+        uses: docker/setup-qemu-action@v3
+
+      - name: Set up Docker Buildx
+        uses: docker/setup-buildx-action@v3
 
       # Composite actions cannot access `secrets`
       - name: Login to Docker Hub
