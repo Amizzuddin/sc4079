@@ -1,7 +1,5 @@
-version: "3.3"
-
 services:
-  generic:
+  common:
     container_name: ${IMAGE}
     image: ${IMAGE_TAG}
     deploy:
@@ -11,7 +9,6 @@ services:
             - driver: nvidia
               count: 1
               capabilities: [gpu]
-    working_dir: /root/${REPOSITORY}
     network_mode: "host"
     privileged: true
     stdin_open: true
@@ -24,9 +21,3 @@ services:
       - ALL
     environment:
       DISPLAY: $DISPLAY
-    volumes:
-      - /usr/local/share/ca-certificates:/usr/local/share/ca-certificates
-      - /etc/ssl/certs:/etc/ssl/certs
-      - $HOME/.ssh:/root/.ssh
-      - $HOME/.gitconfig:/etc/.gitconfig
-      - ..:/root/${REPOSITORY}

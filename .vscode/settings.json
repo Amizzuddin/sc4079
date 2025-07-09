@@ -12,5 +12,8 @@
     ],
     "flake8.args": [
         "--line-length", "120"
-    ]
+    ],
+    "mypy-type-checker.args": ["--config-file=${workspaceFolder}/pyproject.toml"],
+    "pre-commit-helper.config": ".pre-commit-config.yaml",
+    "pre-commit-helper.runOnSave": "fixes",
 }

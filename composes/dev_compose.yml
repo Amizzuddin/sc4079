@@ -1,0 +1,12 @@
+services:
+  development:
+    extends:
+      file: common_compose.yml
+      service: common
+    working_dir: /root/${REPOSITORY}
+    volumes:
+      - /usr/local/share/ca-certificates:/usr/local/share/ca-certificates
+      - /etc/ssl/certs:/etc/ssl/certs
+      - $HOME/.ssh:/root/.ssh
+      - $HOME/.gitconfig:/etc/.gitconfig
+      - ..:/root/${REPOSITORY}

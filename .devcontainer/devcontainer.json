@@ -1,7 +1,7 @@
 {
-  "dockerComposeFile": "../composes/container_compose.yml",
-  "service": "generic",
-  "runServices": ["generic"],
+  "dockerComposeFile": "../composes/dev_compose.yml",
+  "service": "development",
+  "runServices": ["development"],
   "remoteUser": "root",
   "workspaceFolder": "/root/${localWorkspaceFolderBasename}",
   "initializeCommand": "./run init dev",
@@ -10,7 +10,18 @@
     "vscode": {
       "extensions": [
         "visualstudioexptteam.vscodeintellicode",
-        "yzhang.markdown-all-in-one"
+        "yzhang.markdown-all-in-one",
+        "ms-python.python",
+        "ms-python.vscode-pylance",
+        "ms-python.debugpy",
+        "ms-toolsai.tensorboard",
+        "ms-python.pylint",
+        "ms-python.flake8",
+        "ms-python.black-formatter",
+        "ms-python.isort",
+        "ms-python.mypy-type-checker",
+        "nwgh.bandit",
+        "elagil.pre-commit-helper"
       ]
     }
   }
