@@ -11,6 +11,7 @@ repos:
       - id: check-json
         exclude: ".vscode|devcontainer.json"
       - id: check-added-large-files
+        exclude: '.*\.drawio$'
       - id: debug-statements
       - id: requirements-txt-fixer
 
@@ -80,6 +81,6 @@ repos:
     rev: v1.21.0
     hooks:
       - id: typos
-        exclude: .*\.eds$
+        exclude: .*\.drawio$
 exclude: |
  - 'external/.*'

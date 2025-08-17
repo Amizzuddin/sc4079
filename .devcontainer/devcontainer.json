@@ -1,7 +1,7 @@
 {
-  "dockerComposeFile": "../composes/container_compose.yml",
-  "service": "generic",
-  "runServices": ["generic"],
+  "dockerComposeFile": "../composes/dev_compose.yml",
+  "service": "development",
+  "runServices": ["development"],
   "remoteUser": "root",
   "workspaceFolder": "/root/${localWorkspaceFolderBasename}",
   "initializeCommand": "./run init dev",
@@ -10,7 +10,8 @@
     "vscode": {
       "extensions": [
         "visualstudioexptteam.vscodeintellicode",
-        "yzhang.markdown-all-in-one"
+        "yzhang.markdown-all-in-one",
+        "hediet.vscode-drawio"
       ]
     }
   }

@@ -12,5 +12,6 @@
     ],
     "flake8.args": [
         "--line-length", "120"
-    ]
+    ],
+    "hediet.vscode-drawio.appearance": "dark",
 }
