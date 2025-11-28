@@ -1,3 +1,6 @@
 [submodule "external/Base"]
-	path = external/Base
+	path = external/PST-Transformer
 	url = https://github.com/hehefan/PST-Transformer.git
+[submodule "external/UST-SSM"]
+	path = external/UST-SSM
+	url = https://github.com/wangzy01/UST-SSM.git
