@@ -3,6 +3,7 @@ ARG ROOT_DIRECTORY=/root
 ARG WORKSPACE=${ROOT_DIRECTORY}/${REPOSITORY}
 ARG DISTRO=humble
 ############################################### BASE IMAGE ###############################################
+# FROM althack/ros2:humble-cuda-full AS base
 FROM nvidia/cuda:12.1.1-devel-ubuntu22.04 AS base
 
 ARG REPOSITORY
@@ -32,6 +33,10 @@ RUN --mount=target=/var/lib/apt/lists,type=cache,id=apt \
 COPY requirements.txt ./
 RUN --mount=type=cache,id=pip,target=/root/.cache/${REPOSITORY} \
     python3 -m pip install --upgrade -r requirements.txt
+
+COPY external/UST-SSM/requirements.txt ./external/UST-SSM/
+RUN --mount=type=cache,id=pip,target=/root/.cache/${REPOSITORY} \
+    python3 -m pip install --upgrade -r external/UST-SSM/requirements.txt
 
 # Copy Workspace into the container
 # COPY workspace /root/workspace

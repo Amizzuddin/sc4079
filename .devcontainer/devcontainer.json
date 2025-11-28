@@ -11,7 +11,9 @@
       "extensions": [
         "visualstudioexptteam.vscodeintellicode",
         "yzhang.markdown-all-in-one",
-        "hediet.vscode-drawio"
+        "hediet.vscode-drawio",
+        "github.copilot",
+        "elagil.pre-commit-helper"
       ]
     }
   }

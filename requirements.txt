@@ -1,4 +1,5 @@
 einops
+mamba-ssm
 numpy
 pytorchUtils
 setuptools
