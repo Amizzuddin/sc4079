@@ -32,6 +32,13 @@ jobs:
       - name: Checkout current branch repository
         uses: actions/checkout@v4
 
+      - name: Free disk space
+        run: |
+          sudo rm -rf /usr/share/dotnet
+          sudo rm -rf /opt/ghc
+          sudo rm -rf /usr/local/share/boost
+          sudo rm -rf "$AGENT_TOOLSDIRECTORY"
+
       - uses: ./.github/actions/initialize
 
       # Composite actions cannot access `secrets`
@@ -60,6 +67,13 @@ jobs:
     steps:
       - name: Checkout current branch repository
         uses: actions/checkout@v4
+
+      - name: Free disk space
+        run: |
+          sudo rm -rf /usr/share/dotnet
+          sudo rm -rf /opt/ghc
+          sudo rm -rf /usr/local/share/boost
+          sudo rm -rf "$AGENT_TOOLSDIRECTORY"
 
       - uses: ./.github/actions/initialize
 
