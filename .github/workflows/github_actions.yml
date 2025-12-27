@@ -29,17 +29,30 @@ jobs:
     if: ${{ always() && contains(join(needs.*.result, ','), 'success') }}
     needs: pre-commit_pipeline
     steps:
+
+      - name: Maximize build space
+        uses: easimon/maximize-build-space@master
+        with:
+          root-reserve-mb: 2048
+          swap-size-mb: 1024
+          remove-dotnet: 'true'
+          remove-android: 'true'
+          remove-haskell: 'true'
+          remove-codeql: 'true'
+          # remove-docker-images: 'false' # Set to true if you don't need existing cached images
+          temp-reserve-mb: 100
+
       - name: Checkout current branch repository
         uses: actions/checkout@v4
 
-      - name: Free disk space
-        run: |
-          sudo rm -rf /usr/share/dotnet
-          sudo rm -rf /opt/ghc
-          sudo rm -rf /usr/local/share/boost
-          sudo rm -rf "$AGENT_TOOLSDIRECTORY"
-
       - uses: ./.github/actions/initialize
+
+      # - name: Free disk space
+      #   run: |
+      #     sudo rm -rf /usr/share/dotnet
+      #     sudo rm -rf /opt/ghc
+      #     sudo rm -rf /usr/local/share/boost
+      #     sudo rm -rf "$AGENT_TOOLSDIRECTORY"
 
       # Composite actions cannot access `secrets`
       - name: Login to Docker Hub
@@ -65,17 +78,38 @@ jobs:
     if: ${{ always() && contains(join(needs.*.result, ','), 'success') }}
     needs: coverage_pipeline
     steps:
+
+      - name: Maximize build space
+        uses: easimon/maximize-build-space@master
+        with:
+          root-reserve-mb: 2048
+          swap-size-mb: 1024
+          remove-dotnet: 'true'
+          remove-android: 'true'
+          remove-haskell: 'true'
+          remove-codeql: 'true'
+          # remove-docker-images: 'false' # Set to true if you don't need existing cached images
+          temp-reserve-mb: 100
+
       - name: Checkout current branch repository
         uses: actions/checkout@v4
 
-      - name: Free disk space
+      - name: Move Docker storage to expanded partition
         run: |
-          sudo rm -rf /usr/share/dotnet
-          sudo rm -rf /opt/ghc
-          sudo rm -rf /usr/local/share/boost
-          sudo rm -rf "$AGENT_TOOLSDIRECTORY"
+          sudo systemctl stop docker
+          sudo mkdir -p /home/runner/work/docker
+          sudo mv /var/lib/docker /home/runner/work/docker
+          sudo ln -s /home/runner/work/docker/docker /var/lib/docker
+          sudo systemctl start docker
 
       - uses: ./.github/actions/initialize
+
+      # - name: Free disk space
+      #   run: |
+      #     sudo rm -rf /usr/share/dotnet
+      #     sudo rm -rf /opt/ghc
+      #     sudo rm -rf /usr/local/share/boost
+      #     sudo rm -rf "$AGENT_TOOLSDIRECTORY"
 
       # Composite actions cannot access `secrets`
       - name: Login to Docker Hub
