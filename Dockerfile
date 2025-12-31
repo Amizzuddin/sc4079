@@ -1,11 +1,12 @@
 ARG REPOSITORY
 ARG ROOT_DIRECTORY=/root
 ARG WORKSPACE=${ROOT_DIRECTORY}/${REPOSITORY}
-ARG DISTRO=jazzy
+ARG DISTRO=humble
 ############################################### BASE IMAGE ###############################################
 # FROM althack/ros2:humble-cuda-full AS base
 # FROM althack/ros2:jazzy-cuda-base AS base
 # FROM rwthika/ros2-cuda:jazzy-ros-base AS base
+# FROM nvidia/cuda:13.1.0-devel-ubuntu24.04 AS base
 FROM nvidia/cuda:12.1.1-devel-ubuntu22.04 AS base
 
 ARG REPOSITORY
@@ -26,12 +27,24 @@ RUN --mount=target=/var/lib/apt/lists,type=cache,id=apt \
 # APT PACKAGES related
 RUN --mount=target=/var/lib/apt/lists,type=cache,id=apt \
     --mount=target=/var/cache/apt,type=cache,id=apt \
-    apt-get install -y --no-install-recommends \
+    apt-get update && apt-get install -y --no-install-recommends \
     wget \
     git \
     python3-dev \
     python3-pip \
     python3-venv
+
+# RUN --mount=target=/var/lib/apt/lists,type=cache,id=apt \
+#     --mount=target=/var/cache/apt,type=cache,id=apt \
+#     apt-get update && apt-get install -y --no-install-recommends \
+#     locales \
+#     gnupg2 \
+#     lsb-release \
+#     curl \
+#     wget \
+#     build-essential \
+#     && \
+#     rm -rf /var/lib/apt/lists/*
 
 # Create a venv
 RUN python3 -m venv /opt/venv
@@ -76,14 +89,14 @@ ENV DEBIAN_FRONTEND=noninteractive
 # ---------------------------
 RUN --mount=target=/var/lib/apt/lists,type=cache,id=apt \
     --mount=target=/var/cache/apt,type=cache,id=apt \
-    apt-get install -y --no-install-recommends \
     apt-get update && apt-get install -y --no-install-recommends \
     locales \
     gnupg2 \
     lsb-release \
     curl \
     wget \
-    build-essential && \
+    build-essential \
+    && \
     rm -rf /var/lib/apt/lists/*
 
 # Setup locale
@@ -102,7 +115,6 @@ RUN sh -c 'echo "deb [arch=$(dpkg --print-architecture)] http://packages.ros.org
 # ---------------------------
 RUN --mount=target=/var/lib/apt/lists,type=cache,id=apt \
     --mount=target=/var/cache/apt,type=cache,id=apt \
-    apt-get install -y --no-install-recommends \
     apt-get update && apt-get install -y --no-install-recommends \
     ros-${DISTRO}-ros-base \
     ros-${DISTRO}-rviz2 \
@@ -147,7 +159,7 @@ ARG DISTRO
 # additional thing needed but should not be in production
 RUN --mount=target=/var/lib/apt/lists,type=cache,id=apt \
     --mount=target=/var/cache/apt,type=cache,id=apt \
-    apt-get install -y --no-install-recommends \
+    apt-get update && apt-get install -y --no-install-recommends \
     ssh
 
 RUN echo alias ll="'ls -alF'" >>  ~/.bashrc

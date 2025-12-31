@@ -30,3 +30,5 @@ services:
       - $HOME/.ssh:/root/.ssh
       - $HOME/.gitconfig:/etc/.gitconfig
       - ..:/root/${REPOSITORY}
+      # For RVIZ2 visualization on wsl2
+      - /tmp/.X11-unix:/tmp/.X11-unix

@@ -1,0 +1,19 @@
+<mxfile host="65bd71144e">
+    <diagram id="25hDv6TvVlF-MHi5XRLS" name="Page-1">
+        <mxGraphModel dx="2560" dy="935" grid="1" gridSize="10" guides="1" tooltips="1" connect="1" arrows="1" fold="1" page="1" pageScale="1" pageWidth="1169" pageHeight="827" math="0" shadow="0">
+            <root>
+                <mxCell id="0"/>
+                <mxCell id="1" parent="0"/>
+                <mxCell id="3" value="Development" style="swimlane;" vertex="1" parent="1">
+                    <mxGeometry x="40" y="40" width="1080" height="200" as="geometry"/>
+                </mxCell>
+                <mxCell id="4" value="Deployment" style="swimlane;" vertex="1" parent="1">
+                    <mxGeometry x="40" y="520" width="1080" height="280" as="geometry"/>
+                </mxCell>
+                <mxCell id="5" value="Continuos Development and Continuos Deployment (CI/CD)" style="swimlane;" vertex="1" parent="1">
+                    <mxGeometry x="40" y="280" width="1080" height="200" as="geometry"/>
+                </mxCell>
+            </root>
+        </mxGraphModel>
+    </diagram>
+</mxfile>
