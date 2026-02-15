@@ -3,7 +3,6 @@ ARG ROOT_DIRECTORY=/root
 ARG WORKSPACE=${ROOT_DIRECTORY}/${REPOSITORY}
 ARG DISTRO=foxy
 ############################################### BASE IMAGE ###############################################
-FROM mambaorg/micromamba:latest AS micromamba-source
 FROM nvcr.io/nvidia/l4t-jetpack:r35.4.1 AS base
 
 ARG REPOSITORY
@@ -15,40 +14,47 @@ SHELL ["/bin/bash", "-c"]
 
 # Environment Setup
 ENV DEBIAN_FRONTEND=noninteractive
-ENV MAMBA_ROOT_PREFIX="/opt/conda"
-ENV MAMBA_EXE="/bin/micromamba"
-ENV PATH="${MAMBA_ROOT_PREFIX}/bin:${PATH}"
-
-# Copy micromamba binary from the source stage
-COPY --from=micromamba-source /bin/micromamba /bin/micromamba
+ENV CUDA_HOME=/usr/local/cuda
+ENV PATH=${CUDA_HOME}/bin:$PATH
+ENV LD_LIBRARY_PATH=${CUDA_HOME}/lib64:$LD_LIBRARY_PATH
+ENV PYTHONPATH=/usr/local/lib/python3.8/dist-packages:${PYTHONPATH}
 
 # INSTALL System Dependencies
 RUN --mount=target=/var/lib/apt/lists,type=cache,id=apt \
     --mount=target=/var/cache/apt,type=cache,id=apt \
     apt-get update && apt-get install -y --no-install-recommends \
-    wget
+    wget \
+    git \
+    python3-pip \
+    libopenblas-dev \
+    liblapack-dev \
+    libomp-dev
 
-# Initialize micromamba
-RUN micromamba shell init -s bash -r $MAMBA_ROOT_PREFIX
+# Install PyTorch (NVIDIA's ARM64 wheel for JetPack 5.1.x / L4T 35.4.1)
+RUN wget https://developer.download.nvidia.com/compute/redist/jp/v511/pytorch/torch-2.0.0+nv23.05-cp38-cp38-linux_aarch64.whl && \
+    pip3 install torch-2.0.0+nv23.05-cp38-cp38-linux_aarch64.whl && \
+    rm torch-2.0.0+nv23.05-cp38-cp38-linux_aarch64.whl
 
-# Create 'base' environment. NOTE: creates new environment in $MAMBA_ROOT_PREFIX/envs/<environment_name>
-# RUN micromamba create -n base python=3.8 -c conda-forge -y && \
-#     micromamba clean --all --yes
+# Install build-time dependencies explicitly
+RUN --mount=type=cache,id=pip,target=/root/.cache/pip \
+    pip3 install packaging setuptools wheel numpy==1.23.5
 
-# 'Base' environment Installation
-RUN micromamba install -y -n base -r $MAMBA_ROOT_PREFIX -c conda-forge \
-    python=3.8 \
-    pip \
-    && micromamba clean --all --yes
+##### causal-conv1d #####
+ENV DEPENDENCIES_DIRECTORY=/root/Dependencies
+RUN mkdir -p ${DEPENDENCIES_DIRECTORY}
+WORKDIR ${DEPENDENCIES_DIRECTORY}
 
-# Ensure shell sources mamba config
-RUN echo "micromamba activate base" >> ~/.bashrc
+# Clone and Build. NOTE: Force the version that supports Python 3.8
+RUN git clone https://github.com/Dao-AILab/causal-conv1d.git && \
+    cd causal-conv1d && \
+    git checkout v1.1.0
+
+WORKDIR ${DEPENDENCIES_DIRECTORY}/causal-conv1d
+RUN --mount=type=cache,id=pip,target=/root/.cache/pip \
+    CAUSAL_CONV1D_FORCE_BUILD=TRUE pip3 install . --no-build-isolation
 
 # Copy Workspace into the container
 # COPY workspace /root/workspace
-
-# Activate 'base' environment by default
-# ENTRYPOINT ["/bin/micromamba", "run", "-n", "base"]
 
 ############################################### PRODUCTION IMAGE ###############################################
 FROM base AS prod

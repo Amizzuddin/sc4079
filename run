@@ -158,6 +158,7 @@ initialize_submodules(){
 }
 
 build_command() {
+    # local BUILD_COMMAND="docker-compose --file ${COMPOSES_DIRECTORY}/build_compose.yml build --progress=plain --no-cache construction"
     local BUILD_COMMAND="docker-compose --file ${COMPOSES_DIRECTORY}/build_compose.yml build construction"
     execute_and_validate_docker_compose_command $BUILD_COMMAND
 }
