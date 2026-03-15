@@ -13,9 +13,11 @@ COMMAND_OUTPUT_FILE="command_output.log"
 
 get_base_image(){
     if [ $ARCHITECTURE == "AMD64" ]; then
-        BASE_IMAGE="ubuntu:20.04"
+        BASE_IMAGE="nvidia/cuda:11.8.0-devel-ubuntu20.04"
+        CUDA_ARCH="8.9"
     elif [ $ARCHITECTURE == "AGX_XAVIER" ]; then
         BASE_IMAGE="nvcr.io/nvidia/l4t-jetpack:r35.4.1"
+        CUDA_ARCH="7.2"
     else
         echo -e "${RED}ERROR! Unsupported architecture: '${ARCHITECTURE}'${NO_COLOR}"
         print_help $RUN
@@ -164,6 +166,7 @@ generate_env_file(){
     ENVIRONMENTS_VARIABLES["IMAGE_TAG"]=${IMAGE_TAG}
     ENVIRONMENTS_VARIABLES["REGISTRY_IMAGE"]=${REGISTRY_IMAGE}
     ENVIRONMENTS_VARIABLES["ARCHITECTURE"]=${ARCHITECTURE}
+    ENVIRONMENTS_VARIABLES["CUDA_ARCH"]=${CUDA_ARCH}
 
     local LOOP_COUNTER=0
     for KEY in "${!ENVIRONMENTS_VARIABLES[@]}";
@@ -193,8 +196,8 @@ initialize_submodules(){
 
 build_command() {
     # For debug build purposes
-    local BUILD_COMMAND="docker-compose --file ${COMPOSES_DIRECTORY}/build_compose.yml build --progress=plain --no-cache"
-    # local BUILD_COMMAND="docker-compose --file ${COMPOSES_DIRECTORY}/build_compose.yml build"
+    # local BUILD_COMMAND="docker-compose --file ${COMPOSES_DIRECTORY}/build_compose.yml build --progress=plain --no-cache"
+    local BUILD_COMMAND="docker-compose --file ${COMPOSES_DIRECTORY}/build_compose.yml build"
     execute_and_validate_docker_compose_command $BUILD_COMMAND
 }
 
@@ -215,8 +218,7 @@ pull_command() {
     local PULL_COMMAND="docker-compose --file ${COMPOSES_DIRECTORY}/build_compose.yml pull"
     execute_and_validate_docker_compose_command $PULL_COMMAND
 
-    # Tagging to remove the registry ip address prefix
-    docker tag ${REGISTRY_IMAGE} ${IMAGE_TAG} && docker rmi ${REGISTRY_IMAGE}
+    docker tag ${REGISTRY_IMAGE} ${IMAGE_TAG}
     if [  $? -ne 0 ]; then
         echo -e "${RED}Failed to retag '${COMPONENT}' image ${NO_COLOR}"
     fi

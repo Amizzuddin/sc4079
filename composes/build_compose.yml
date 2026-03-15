@@ -10,5 +10,6 @@ services:
         IMAGE: ${IMAGE}
         BASE_IMAGE: ${BASE_IMAGE}
         ARCHITECTURE: ${ARCHITECTURE}
+        CUDA_ARCH: ${CUDA_ARCH}
     image: ${REGISTRY_IMAGE}
     # platform: linux/arm64/v8

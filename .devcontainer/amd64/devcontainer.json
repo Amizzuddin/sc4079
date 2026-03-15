@@ -1,10 +1,10 @@
 {
-  "dockerComposeFile": "../composes/dev_compose.yml",
+  "dockerComposeFile": "../../composes/dev_compose.yml",
   "service": "development",
   "runServices": ["development"],
   "remoteUser": "root",
   "workspaceFolder": "/root/${localWorkspaceFolderBasename}",
-  "initializeCommand": "./run init dev",
+  "initializeCommand": "./run init dev amd64",
   "postStartCommand": "pre-commit install && pre-commit run --all-files",
   "customizations": {
     "vscode": {

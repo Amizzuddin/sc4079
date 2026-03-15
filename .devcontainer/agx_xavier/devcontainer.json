@@ -1,0 +1,20 @@
+{
+  "dockerComposeFile": "../../composes/dev_compose.yml",
+  "service": "development",
+  "runServices": ["development"],
+  "remoteUser": "root",
+  "workspaceFolder": "/root/${localWorkspaceFolderBasename}",
+  "initializeCommand": "./run init dev agx_xavier",
+  "postStartCommand": "pre-commit install && pre-commit run --all-files",
+  "customizations": {
+    "vscode": {
+      "extensions": [
+        "visualstudioexptteam.vscodeintellicode",
+        "yzhang.markdown-all-in-one",
+        "hediet.vscode-drawio",
+        "github.copilot",
+        "elagil.pre-commit-helper"
+      ]
+    }
+  }
+}

@@ -24,6 +24,8 @@ services:
       - ALL
     environment:
       DISPLAY: $DISPLAY
+      PRE_COMMIT_HOME: "/root/${REPOSITORY}/.devcontainer/cache/pre-commit"
+      PIP_CACHE_DIR: "/root/${REPOSITORY}/.devcontainer/cache/pip"
     volumes:
       - /usr/local/share/ca-certificates:/usr/local/share/ca-certificates
       - /etc/ssl/certs:/etc/ssl/certs
