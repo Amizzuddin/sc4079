@@ -1,11 +1,12 @@
 default_language_version:
   # default language version for each language used in the repository
-  python: python3.10
+  python: python3.8
 repos:
   - repo: https://github.com/pre-commit/pre-commit-hooks
     rev: v4.4.0
     hooks:
       - id: trailing-whitespace
+
       - id: end-of-file-fixer
       - id: check-docstring-first
       - id: check-json

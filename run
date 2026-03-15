@@ -11,6 +11,17 @@ COMMAND_OUTPUT_FILE="command_output.log"
 #TODO: Script to be the entry point to
 # 1) Clone submodules (if any)
 
+get_base_image(){
+    if [ $ARCHITECTURE == "AMD64" ]; then
+        BASE_IMAGE="ubuntu:20.04"
+    elif [ $ARCHITECTURE == "AGX_XAVIER" ]; then
+        BASE_IMAGE="nvcr.io/nvidia/l4t-jetpack:r35.4.1"
+    else
+        echo -e "${RED}ERROR! Unsupported architecture: '${ARCHITECTURE}'${NO_COLOR}"
+        print_help $RUN
+    fi
+}
+
 get_image_and_tag_name(){
     VERSION=$(get_latest_version_id)
     REPOSITORY=$(basename -s .git `git config --get remote.origin.url`)
@@ -20,7 +31,8 @@ get_image_and_tag_name(){
         IMAGE_TARGET=${TARGET,,} # lowecase
         IMAGE="${REPOSITORY}_${IMAGE_TARGET}"
     fi
-    IMAGE_TAG="${IMAGE}:${VERSION}"
+    IMAE_ARCHITECTURE=${ARCHITECTURE,,} # lowercase
+    IMAGE_TAG="${IMAGE}:${IMAE_ARCHITECTURE}-${VERSION}"
     REGISTRY_IMAGE="${REGISTRY}/${IMAGE_TAG}"
 }
 
@@ -42,15 +54,18 @@ get_latest_version_id(){
 
 print_help() {
     echo -e "\nUsage:"
-    echo -e "  $1 ${YELLOW}[command] [target]${NO_COLOR}\n"
+    echo -e "  $1 ${YELLOW}[command] [target] [architecture]${NO_COLOR}\n"
     echo -e "Available ${YELLOW}[command]${NO_COLOR}:"
-    echo -e "  ${CYAN}init${NO_COLOR}     Generate files required for development/deployment"
-    echo -e "  ${CYAN}build${NO_COLOR}    Build container image"
-    echo -e "  ${CYAN}push${NO_COLOR}     Push to registry"
-    echo -e "  ${CYAN}pull${NO_COLOR}     Pull from registry"
-    echo -e "Available ${YELLOW}[target]${NO_COLOR}"
-    echo -e "  ${CYAN}dev${NO_COLOR}      Devcontainer"
-    echo -e "  ${CYAN}prod${NO_COLOR}     Production"
+    echo -e "  ${CYAN}init${NO_COLOR}       Generate files required for development/deployment"
+    echo -e "  ${CYAN}build${NO_COLOR}      Build container image"
+    echo -e "  ${CYAN}push${NO_COLOR}       Push to registry"
+    echo -e "  ${CYAN}pull${NO_COLOR}       Pull from registry"
+    echo -e "Available ${YELLOW}[target]${NO_COLOR}:"
+    echo -e "  ${CYAN}dev${NO_COLOR}        Devcontainer"
+    echo -e "  ${CYAN}prod${NO_COLOR}       Production"
+    echo -e "Available ${YELLOW}[architecture]${NO_COLOR}:"
+    echo -e "  ${CYAN}agx_xavier${NO_COLOR} Nvidia agx xavier machine(aarch64)"
+    echo -e "  ${CYAN}amd64${NO_COLOR}      Generic x86_64 machine"
     exit 1
 }
 
@@ -58,6 +73,7 @@ check_argument() {
     RUN=$1
     COMMAND=${2^^} # Convert to uppercase
     TARGET=${3^^} # Convert to uppercase
+    ARCHITECTURE=${4^^} # Convert to uppercase
     check_command
 }
 
@@ -72,17 +88,32 @@ check_command() {
         print_help $RUN
     fi
     if [[ ! ${TARGET} =~ ^(DEV|PROD)$ ]]; then
-        echo -e "${RED}ERROR! Unknown 'target'${NO_COLOR}"
+        echo -e "${RED}ERROR! Unknown target: '${TARGET}'${NO_COLOR}"
         print_help $RUN
     fi
 
+    if [ -z ${ARCHITECTURE} ]; then
+        ARCHITECTURE=$(uname -m)
+        echo -e "${RED}'architecture' not specified, will generate based on this machine architecture: '${ARCHITECTURE}'${NO_COLOR}"
+    fi
+    if [[ ! ${ARCHITECTURE^^} =~ ^(AGX_XAVIER|AMD64|X86_64|AARCH64)$ ]]; then
+        echo -e "${RED}ERROR! Unsupported '${ARCHITECTURE}' architecture. Currently 'x86_64' and 'aarch64' are supported.${NO_COLOR}"
+        print_help $RUN
+    fi
+
+    # if [ $ARCHITECTURE == "AMD64" ]; then
+    #     BASE_IMAGE="ubuntu:20.04"
+    # elif [ $ARCHITECTURE == "AGX_XAVIER" ]; then
+    #     BASE_IMAGE="nvcr.io/nvidia/l4t-jetpack:r35.4.1"
+    # else
+    #     echo -e "${RED}ERROR! Unsupported architecture: '${ARCHITECTURE}'${NO_COLOR}"
+    #     print_help $RUN
+    # fi
 
     case $COMMAND in
         INIT)
             COMMAND_FUNCTION=""
-            # COMMAND_FUNCTION="init_command"
-            # To ensure `execute_command()` does not process `init_command`
-            # since all commands requires to invoke `init_command`
+            # Empty command since all commands requires to invoke `init_command`
             ;;
         BUILD)
             COMMAND_FUNCTION="build_command"
@@ -99,6 +130,7 @@ check_command() {
     esac
 
     # initialize workspace only when COMMAND and TARGET is valid
+    get_base_image
     init_command
 }
 
@@ -123,6 +155,7 @@ generate_env_file(){
     touch ${COMPOSES_DIRECTORY}/.env
 
     declare -A ENVIRONMENTS_VARIABLES
+    ENVIRONMENTS_VARIABLES["BASE_IMAGE"]=${BASE_IMAGE}
     ENVIRONMENTS_VARIABLES["TARGET"]=${TARGET}
     ENVIRONMENTS_VARIABLES["REPOSITORY"]=${REPOSITORY}
     ENVIRONMENTS_VARIABLES["REGISTRY"]=${REGISTRY}
@@ -130,6 +163,7 @@ generate_env_file(){
     ENVIRONMENTS_VARIABLES["IMAGE"]=${IMAGE}
     ENVIRONMENTS_VARIABLES["IMAGE_TAG"]=${IMAGE_TAG}
     ENVIRONMENTS_VARIABLES["REGISTRY_IMAGE"]=${REGISTRY_IMAGE}
+    ENVIRONMENTS_VARIABLES["ARCHITECTURE"]=${ARCHITECTURE}
 
     local LOOP_COUNTER=0
     for KEY in "${!ENVIRONMENTS_VARIABLES[@]}";
@@ -158,8 +192,9 @@ initialize_submodules(){
 }
 
 build_command() {
-    # local BUILD_COMMAND="docker-compose --file ${COMPOSES_DIRECTORY}/build_compose.yml build --progress=plain --no-cache construction"
-    local BUILD_COMMAND="docker-compose --file ${COMPOSES_DIRECTORY}/build_compose.yml build construction"
+    # For debug build purposes
+    local BUILD_COMMAND="docker-compose --file ${COMPOSES_DIRECTORY}/build_compose.yml build --progress=plain --no-cache"
+    # local BUILD_COMMAND="docker-compose --file ${COMPOSES_DIRECTORY}/build_compose.yml build"
     execute_and_validate_docker_compose_command $BUILD_COMMAND
 }
 
@@ -189,33 +224,16 @@ pull_command() {
 
 execute_and_validate_docker_compose_command(){
     local DOCKER_COMPOSE_COMMAND=$@
+    echo -e "Executing '${DOCKER_COMPOSE_COMMAND}' command"
 
-    echo -e "Executing '${DOCKER_COMPOSE_COMMAND}'"
-    # Execute compose command and write to a temp file
-    eval $DOCKER_COMPOSE_COMMAND #>&1 | tee $COMMAND_OUTPUT_FILE
-
-    ## START [Applicable for podman]
-    # Read the last line of the output file
-    # local LAST_READLINE=$(tail -n 1 $COMMAND_OUTPUT_FILE)
-    # local UPPERCASE_READLINE=${LAST_READLINE^^}
-
-    # Extract the code after the `exit code:` string, if can't find `exit code:` string, will return empty
-    # local STATUS_CODE=$(echo "$LAST_READLINE" | grep -oP "exit code:\s*\K\d+")
-
-    # if [[ -n "$STATUS_CODE" && $STATUS_CODE -ne 0 ]] || [[ "${UPPERCASE_READLINE}" == *"ERROR"* ]]; then
-    #     echo -e "${RED}Failed to execute the command '${COMMAND}' for '${IMAGE}' image${NO_COLOR}"
-    #     exit 1
-    # fi
-    ## END
-
+    eval $DOCKER_COMPOSE_COMMAND
     if [ $? != 0 ]; then
         echo -e "${RED}Failed to execute the command '${DOCKER_COMPOSE_COMMAND}' for '${IMAGE}' image${NO_COLOR}"
         exit 1
     fi
-
     echo -e "${GREEN}${COMMAND}ing completed successfully!${NO_COLOR}"
 }
 
 
-check_argument $0 $1 $2
+check_argument $0 $1 $2 $3
 execute_command

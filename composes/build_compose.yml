@@ -3,8 +3,12 @@ services:
   construction:
     build:
       context: ..
-      dockerfile: Dockerfile
+      # dockerfile: docker/Dockerfile.base
+      dockerfile: docker/Dockerfile
       target: ${TARGET}
       args:
         IMAGE: ${IMAGE}
+        BASE_IMAGE: ${BASE_IMAGE}
+        ARCHITECTURE: ${ARCHITECTURE}
     image: ${REGISTRY_IMAGE}
+    # platform: linux/arm64/v8

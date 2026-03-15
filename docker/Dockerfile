@@ -1,0 +1,143 @@
+ARG BASE_IMAGE
+ARG REPOSITORY
+ARG ROOT_DIRECTORY=/root
+ARG WORKSPACE=${ROOT_DIRECTORY}/${REPOSITORY}
+ARG DISTRO=foxy
+ARG ARCHITECTURE
+ARG CUDA_ARCH
+################################################ BASE IMAGE ################################################
+FROM ${BASE_IMAGE} AS base
+
+ARG REPOSITORY
+ARG ROOT_DIRECTORY
+ARG WORKSPACE
+ARG DISTRO
+ARG ARCHITECTURE
+ARG CUDA_ARCH
+
+SHELL ["/bin/bash", "-c"]
+
+# Environment Setup
+ENV DEBIAN_FRONTEND=noninteractive
+ENV CUDA_HOME=/usr/local/cuda
+ENV PATH=${CUDA_HOME}/bin:$PATH
+ENV LD_LIBRARY_PATH=${CUDA_HOME}/lib64:$LD_LIBRARY_PATH
+ENV PYTHONPATH=/usr/local/lib/python3.8/dist-packages:${PYTHONPATH}
+
+# INSTALL System Dependencies
+RUN --mount=target=/var/lib/apt/lists,type=cache,id=apt \
+    --mount=target=/var/cache/apt,type=cache,id=apt \
+    apt-get update && apt-get install -y --no-install-recommends \
+    wget \
+    git \
+    python3-dev \
+    python3-pip \
+    libopenblas-dev \
+    liblapack-dev \
+    libomp-dev
+
+# Install PyTorch version 2.0.0
+RUN if [ "$ARCHITECTURE" = "AGX_XAVIER" ]; then \
+        # Install PyTorch (NVIDIA's ARM64 wheel for JetPack 5.1.x / L4T 35.4.1)
+        wget https://developer.download.nvidia.com/compute/redist/jp/v511/pytorch/torch-2.0.0+nv23.05-cp38-cp38-linux_aarch64.whl && \
+        pip3 install torch-2.0.0+nv23.05-cp38-cp38-linux_aarch64.whl && \
+        rm torch-2.0.0+nv23.05-cp38-cp38-linux_aarch64.whl; \
+    else \
+        pip3 install "typing-extensions==4.5.0" && \
+        pip3 install torch==2.0.0 --index-url https://download.pytorch.org/whl/cu118; \
+    fi
+
+# Install build-time dependencies explicitly
+RUN --mount=type=cache,id=pip,target=/root/.cache/pip \
+    pip3 install packaging setuptools wheel numpy==1.23.5
+
+ENV DEPENDENCIES_DIRECTORY=/root/Dependencies
+RUN mkdir -p ${DEPENDENCIES_DIRECTORY}
+
+##### causal-conv1d #####
+WORKDIR ${DEPENDENCIES_DIRECTORY}
+# Clone and Build. NOTE: Force the version that supports Python 3.8
+RUN git clone https://github.com/Dao-AILab/causal-conv1d.git && \
+    cd causal-conv1d && \
+    git checkout v1.1.0 && \
+    # Delete version check that's blocking "only supported on CUDA 11.6 and above"
+    sed -i 's/if bare_metal_version < Version("11.6"):/if False:/' setup.py
+
+# Build with Compute Capability 7.2 (AGX Xavier)
+WORKDIR ${DEPENDENCIES_DIRECTORY}/causal-conv1d
+RUN ls -l /usr/local/cuda/include/cuda.h && nvcc --version
+RUN --mount=type=cache,id=pip,target=/root/.cache/pip \
+    TORCH_CUDA_ARCH_LIST=${CUDA_ARCH} \
+    CAUSAL_CONV1D_FORCE_BUILD=TRUE \
+    MAX_JOBS=1 \
+    pip3 install . --no-build-isolation
+
+##### mamba-ssm #####
+WORKDIR ${DEPENDENCIES_DIRECTORY}
+RUN git clone https://github.com/state-spaces/mamba.git && \
+    cd mamba && \
+    git checkout v1.1.1 && \
+    # Delete version check that's blocking "only supported on CUDA 11.6 and above"
+    sed -i 's/if bare_metal_version[[:space:]]*<[[:space:]]*Version("11.6"):/if False:/' setup.py && \
+    # Remove triton from requirements list by finds triton line and deletes it entirely, handle syntax safely
+    sed -i "/'triton',/d" setup.py && \
+    sed -i '/"triton",/d' setup.py && \
+    sed -i "s/'triton'//" setup.py && \
+    sed -i 's/"triton"//' setup.py
+
+# Install build-time dependencies without triggering build-isolation bugs
+RUN --mount=type=cache,id=pip,target=/root/.cache/pip \
+    python3 -m pip install --upgrade pip && \
+    # Install tokenizers FIRST using a binary wheel to avoid build-from-source bug
+    python3 -m pip install --only-binary=:all: "tokenizers==0.15.2" && \
+    python3 -m pip install maturin setuptools-scm && \
+    python3 -m pip install "transformers==4.38.2"
+
+WORKDIR ${DEPENDENCIES_DIRECTORY}/mamba
+RUN --mount=type=cache,id=pip,target=/root/.cache/pip \
+    TORCH_CUDA_ARCH_LIST=${CUDA_ARCH} \
+    MAX_JOBS=1 \
+    pip3 install . --no-build-isolation
+
+# Copy Workspace into the container
+# COPY workspace /root/workspace
+
+################################################ BASE PRODUCTION IMAGE ################################################
+FROM base AS prod
+ARG REPOSITORY
+ARG ROOT_DIRECTORY
+ARG WORKSPACE
+ARG DISTRO
+
+# Add source files
+# COPY external/ external
+
+# Setup For deployment
+
+################################################ BASE DEVELOPMENT IMAGE ################################################
+FROM base AS dev
+ARG REPOSITORY
+ARG ROOT_DIRECTORY
+ARG WORKSPACE
+ARG DISTRO
+
+# additional thing needed but should not be in production
+RUN --mount=target=/var/lib/apt/lists,type=cache,id=apt \
+    --mount=target=/var/cache/apt,type=cache,id=apt \
+    apt-get update && apt-get install -y --no-install-recommends \
+    ssh \
+    git
+
+# Install development python packages
+COPY .devcontainer/requirements.txt .
+RUN --mount=type=cache,id=pip,target=/root/.cache/${REPOSITORY} \
+    python3 -m pip install --upgrade -r requirements.txt
+
+RUN echo alias ll="'ls -alF'" >>  ~/.bashrc
+
+# Add Git autocompletion
+RUN echo "source /usr/share/bash-completion/completions/git" >> ~/.bashrc
+
+# Set this for podman devcontainer mounting source code folder from host
+# otherwise there is warning dubious ownership
+RUN git config --global --add safe.directory "*"
