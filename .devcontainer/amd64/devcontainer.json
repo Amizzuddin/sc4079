@@ -9,11 +9,17 @@
   "customizations": {
     "vscode": {
       "extensions": [
+        "GitHub.vscode-github-actions",
         "visualstudioexptteam.vscodeintellicode",
         "yzhang.markdown-all-in-one",
         "hediet.vscode-drawio",
         "github.copilot",
-        "elagil.pre-commit-helper"
+        "elagil.pre-commit-helper",
+        "ms-python.python",
+        "ms-python.debugpy",
+        "ms-python.black-formatter",
+        "ms-python.flake8",
+        "ms-python.mypy-type-checker"
       ]
     }
   }
