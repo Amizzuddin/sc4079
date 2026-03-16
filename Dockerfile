@@ -158,7 +158,7 @@ COPY .devcontainer/requirements.txt .
 RUN --mount=type=cache,id=pip,target=/root/.cache/${REPOSITORY} \
     python3 -m pip install --upgrade -r requirements.txt
 
-RUN echo alias ll="'ls -alF'" >>  ~/.bashrc
+RUN echo alias ll="'ls -alF'" >> ~/.bashrc
 
 # Add Git autocompletion
 RUN echo "source /usr/share/bash-completion/completions/git" >> ~/.bashrc

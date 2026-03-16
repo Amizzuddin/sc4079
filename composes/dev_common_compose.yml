@@ -1,22 +1,10 @@
 version: "3.3"
 
 services:
-  development:
-    container_name: ${IMAGE}
+
+  development_common:
     image: ${IMAGE_TAG}
     runtime: nvidia
-    #device_requests:
-    #  - driver: nvidia
-    #    count: all
-    #    capabilities: [gpu]
-    #deploy: {}
-    #deploy:
-    #  resources:
-    #    reservations:
-    #      devices:
-    #        - driver: nvidia
-    #          count: all
-    #          capabilities: [gpu]
     working_dir: /root/${REPOSITORY}
     network_mode: "host"
     privileged: true
@@ -30,12 +18,11 @@ services:
       - ALL
     environment:
       DISPLAY: $DISPLAY
-      NVIDIA_VISIBLE_DEVICES: all
-      NVIDIA_DRIVER_CAPABILITIES: all
+      PRE_COMMIT_HOME: "/root/${REPOSITORY}/.devcontainer/cache/pre-commit"
+      PIP_CACHE_DIR: "/root/${REPOSITORY}/.devcontainer/cache/pip"
     volumes:
       - /usr/local/share/ca-certificates:/usr/local/share/ca-certificates
       - /etc/ssl/certs:/etc/ssl/certs
       - $HOME/.ssh:/root/.ssh
       - $HOME/.gitconfig:/etc/.gitconfig
       - ..:/root/${REPOSITORY}
-    entrypoint: "bash"

@@ -1,7 +1,7 @@
 {
   "dockerComposeFile": "../../composes/dev_compose.yml",
-  "service": "development",
-  "runServices": ["development"],
+  "service": "amd64",
+  "runServices": ["amd64"],
   "remoteUser": "root",
   "workspaceFolder": "/root/${localWorkspaceFolderBasename}",
   "initializeCommand": "./run init dev amd64",

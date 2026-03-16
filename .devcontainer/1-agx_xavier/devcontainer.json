@@ -1,7 +1,7 @@
 {
   "dockerComposeFile": "../../composes/dev_compose.yml",
-  "service": "development",
-  "runServices": ["development"],
+  "service": "agx_xavier",
+  "runServices": ["agx_xavier"],
   "remoteUser": "root",
   "workspaceFolder": "/root/${localWorkspaceFolderBasename}",
   "initializeCommand": "./run init dev agx_xavier",
