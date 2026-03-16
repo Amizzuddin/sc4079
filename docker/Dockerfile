@@ -99,6 +99,15 @@ RUN --mount=type=cache,id=pip,target=/root/.cache/pip \
     MAX_JOBS=1 \
     pip3 install . --no-build-isolation
 
+# Install ROS2 base + rviz2
+RUN --mount=target=/var/lib/apt/lists,type=cache,id=apt \
+    --mount=target=/var/cache/apt,type=cache,id=apt \
+    apt-get update && apt-get install -y --no-install-recommends \
+    ros-${DISTRO}-ros-base \
+    ros-${DISTRO}-rviz2 \
+    python3-colcon-common-extensions \
+    python3-rosdep
+
 # Copy Workspace into the container
 # COPY workspace /root/workspace
 
