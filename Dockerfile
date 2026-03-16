@@ -116,7 +116,8 @@ RUN --mount=target=/var/lib/apt/lists,type=cache,id=apt \
     ros-${DISTRO}-ros-base \
     ros-${DISTRO}-rviz2 \
     python3-colcon-common-extensions \
-    python3-rosdep
+    python3-rosdep \
+    libqt5svg5
 
 # Source the ROS distro
 RUN echo "source /opt/ros/$DISTRO/setup.bash" >> ~/.bashrc
