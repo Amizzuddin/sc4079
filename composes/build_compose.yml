@@ -3,8 +3,7 @@ services:
   construction:
     build:
       context: ..
-      # dockerfile: docker/Dockerfile.base
-      dockerfile: docker/Dockerfile
+      dockerfile: Dockerfile
       target: ${TARGET}
       args:
         IMAGE: ${IMAGE}

@@ -34,7 +34,10 @@ RUN --mount=target=/var/lib/apt/lists,type=cache,id=apt \
     python3-pip \
     libopenblas-dev \
     liblapack-dev \
-    libomp-dev
+    libomp-dev \
+    curl \
+    gnupg2 \
+    lsb-release
 
 # Install PyTorch version 2.0.0
 RUN if [ "$ARCHITECTURE" = "AGX_XAVIER" ]; then \
@@ -99,6 +102,13 @@ RUN --mount=type=cache,id=pip,target=/root/.cache/pip \
     MAX_JOBS=1 \
     pip3 install . --no-build-isolation
 
+# Add ROS2 apt repository
+RUN curl -sSL https://raw.githubusercontent.com/ros/rosdistro/master/ros.key \
+        -o /usr/share/keyrings/ros-archive-keyring.gpg && \
+    echo "deb [arch=$(dpkg --print-architecture) signed-by=/usr/share/keyrings/ros-archive-keyring.gpg] \
+        http://packages.ros.org/ros2/ubuntu $(lsb_release -cs) main" \
+        > /etc/apt/sources.list.d/ros2.list
+
 # Install ROS2 base + rviz2
 RUN --mount=target=/var/lib/apt/lists,type=cache,id=apt \
     --mount=target=/var/cache/apt,type=cache,id=apt \
@@ -107,6 +117,12 @@ RUN --mount=target=/var/lib/apt/lists,type=cache,id=apt \
     ros-${DISTRO}-rviz2 \
     python3-colcon-common-extensions \
     python3-rosdep
+
+# Source the ROS distro
+RUN echo "source /opt/ros/$DISTRO/setup.bash" >> ~/.bashrc
+RUN echo "source /usr/share/colcon_argcomplete/hook/colcon-argcomplete.bash" >> ~/.bashrc
+RUN echo "source /usr/share/colcon_cd/function/colcon_cd.sh" >> ~/.bashrc
+RUN echo "export _colcon_cd_root=/opt/ros/$DISTRO/" >> ~/.bashrc
 
 # Copy Workspace into the container
 # COPY workspace /root/workspace
