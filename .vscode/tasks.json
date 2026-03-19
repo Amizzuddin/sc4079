@@ -1,0 +1,86 @@
+{
+    // See https://go.microsoft.com/fwlink/?LinkId=733558
+    // for the documentation about the tasks.json format
+    "version": "2.0.0",
+    "options": {
+        "cwd": "${workspaceFolder}",
+        "shell": {
+            "executable": "/bin/bash",
+            "args": [
+                "-ci"
+            ]
+        }
+    },
+    "presentation": {
+        "panel": "shared",
+        "showReuseMessage": true,
+        "clear": true,
+        "reveal": "always",
+    },
+    "problemMatcher": [],
+    "tasks": [
+        {
+            "label": "Launch Robot Visualization (RViz)",
+            "type": "shell",
+            "command": "rviz2",
+            "args": [
+                "-d",
+                "development.rviz"
+            ],
+            // "hide": true,
+            // "presentation": {
+            //     "group": "groupA"
+            // }
+            "presentation": {
+                "clear": true,
+                "close": true
+            }
+        },
+        {
+            "label": "Create Package",
+            "type": "shell",
+            "command": "ros2",
+            "args": [
+                "pkg",
+                "create",
+                "--build-type",
+                "ament_python",
+                "${input:getNewPackageName}"
+            ],
+            "options": {
+                "cwd": "${workspaceFolder}/packages"
+            }
+        },
+        {
+            "label": "Build ROS Packages",
+            "type": "shell",
+            "command": "bash",
+            "args": [
+                "./colcon_build.sh",
+            ],
+        },
+        {
+            "label": "ROS2 Multi Machine communication test",
+            "type": "shell",
+            "command": "ros2",
+            "args": [
+                "topic",
+                "pub",
+                "/hello_world",
+                "std_msgs/msg/String",
+                "\"data: 'Hello World'\""
+            ],
+            "presentation": {
+                "clear": true,
+                "close": true
+            }
+        }
+    ],
+    "inputs": [
+        {
+            "id": "getNewPackageName",
+            "type": "promptString",
+            "description": "Enter Name"
+        }
+    ]
+}

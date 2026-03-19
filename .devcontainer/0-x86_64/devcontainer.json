@@ -1,16 +1,15 @@
 {
   "dockerComposeFile": "../../composes/dev_compose.yml",
-  "service": "amd64",
-  "runServices": ["amd64"],
+  "service": "x86_64",
+  "runServices": ["x86_64"],
   "remoteUser": "root",
   "workspaceFolder": "/root/${localWorkspaceFolderBasename}",
-  "initializeCommand": "./run init dev amd64",
-  "postStartCommand": "pre-commit install && pre-commit run --all-files",
+  "initializeCommand": "./run init dev",
+  "postStartCommand": ". .devcontainer/post_start_command.sh",
   "customizations": {
     "vscode": {
       "extensions": [
         "GitHub.vscode-github-actions",
-        "visualstudioexptteam.vscodeintellicode",
         "yzhang.markdown-all-in-one",
         "hediet.vscode-drawio",
         "github.copilot",
@@ -19,7 +18,8 @@
         "ms-python.debugpy",
         "ms-python.black-formatter",
         "ms-python.flake8",
-        "ms-python.mypy-type-checker"
+        "ms-python.mypy-type-checker",
+        "ms-azuretools.vscode-containers"
       ]
     }
   }

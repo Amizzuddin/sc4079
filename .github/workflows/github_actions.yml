@@ -99,7 +99,7 @@ jobs:
           password: ${{ secrets.DOCKERHUB_TOKEN }}
 
       - name: BUILD DEVELOPMENT Image
-        run: ./run build dev amd64
+        run: ./run build dev
 
       - name: PUSH DEVELOPMENT Image to Registry
-        run: ./run push dev amd64
+        run: ./run push dev

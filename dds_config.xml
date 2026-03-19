@@ -1,0 +1,20 @@
+<CycloneDDS>
+    <Domain>
+        <General>
+            <!-- eth0 works on both PC and REMOTE MACHINE -->
+            <!-- Pin by IP, not interface name — forces eth0 exclusively -->
+            <!-- Avoids docker0 (172.17.0.1) and loopback0 being selected -->
+            <NetworkInterfaceAddress>eth0</NetworkInterfaceAddress>
+            <!-- Must be false on mesh networks — multicast is blocked -->
+            <AllowMulticast>false</AllowMulticast>
+        </General>
+        <Discovery>
+            <!-- Unicast peers — IPs fixed via router DHCP reservation -->
+            <Peers>
+                <Peer Address="192.168.88.20"/>  <!-- PC -->
+                <Peer Address="192.168.88.10"/>  <!-- REMOTE MACHINE -->
+            </Peers>
+            <ParticipantIndex>auto</ParticipantIndex>
+        </Discovery>
+    </Domain>
+</CycloneDDS>

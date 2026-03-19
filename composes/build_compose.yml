@@ -10,5 +10,7 @@ services:
         BASE_IMAGE: ${BASE_IMAGE}
         ARCHITECTURE: ${ARCHITECTURE}
         CUDA_ARCH: ${CUDA_ARCH}
+        ROS_DISTRO: ${ROS_DISTRO}
+        REPOSITORY: ${REPOSITORY}
     image: ${REGISTRY_IMAGE}
     # platform: linux/arm64/v8

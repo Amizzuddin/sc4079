@@ -1,11 +1,11 @@
 version: "3.3"
 
 services:
-  amd64:
+  x86_64:
     extends:
-      file: dev_common_compose.yml
-      service: development_common
-    container_name: ${REPOSITORY}_amd64_dev
+      file: common_compose.yml
+      service: development
+    container_name: ${REPOSITORY}_x86-64_dev
     deploy:
       resources:
         reservations:
@@ -13,18 +13,24 @@ services:
             - driver: nvidia
               count: 1
               capabilities: [gpu]
-    volumes:
-      # For RVIZ2 visualization on wsl2
-      - /tmp/.X11-unix:/tmp/.X11-unix
+    depends_on:
+      - camera
 
   agx_xavier:
     extends:
-      file: dev_common_compose.yml
-      service: development_common
-    container_name: ${REPOSITORY}_agx_xavier_dev
+      file: common_compose.yml
+      service: development
+    container_name: ${REPOSITORY}_agx-xavier_dev
     runtime: nvidia
     working_dir: /root/${REPOSITORY}
     environment:
       NVIDIA_VISIBLE_DEVICES: all
       NVIDIA_DRIVER_CAPABILITIES: all
     # entrypoint: "bash"
+
+  camera:
+    extends:
+      file: common_compose.yml
+      service: base
+    image: amizzuddin/realsense:foxy_0.0.2
+    container_name: realsense

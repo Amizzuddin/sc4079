@@ -5,12 +5,11 @@
   "remoteUser": "root",
   "workspaceFolder": "/root/${localWorkspaceFolderBasename}",
   "initializeCommand": "./run init dev agx_xavier",
-  "postStartCommand": "pre-commit install && pre-commit run --all-files",
+  "postStartCommand": ". .devcontainer/post_start_command.sh",
   "customizations": {
     "vscode": {
       "extensions": [
         "GitHub.vscode-github-actions",
-        "visualstudioexptteam.vscodeintellicode",
         "yzhang.markdown-all-in-one",
         "hediet.vscode-drawio",
         "github.copilot",
@@ -19,7 +18,8 @@
         "ms-python.debugpy",
         "ms-python.black-formatter",
         "ms-python.flake8",
-        "ms-python.mypy-type-checker"
+        "ms-python.mypy-type-checker",
+        "ms-azuretools.vscode-containers"
       ]
     }
   }

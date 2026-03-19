@@ -2,7 +2,7 @@ ARG BASE_IMAGE
 ARG REPOSITORY
 ARG ROOT_DIRECTORY=/root
 ARG WORKSPACE=${ROOT_DIRECTORY}/${REPOSITORY}
-ARG DISTRO=foxy
+ARG ROS_DISTRO=foxy
 ARG ARCHITECTURE
 ARG CUDA_ARCH
 ################################################ BASE IMAGE ################################################
@@ -11,18 +11,21 @@ FROM ${BASE_IMAGE} AS base
 ARG REPOSITORY
 ARG ROOT_DIRECTORY
 ARG WORKSPACE
-ARG DISTRO
+ARG ROS_DISTRO
 ARG ARCHITECTURE
 ARG CUDA_ARCH
 
-SHELL ["/bin/bash", "-c"]
-
 # Environment Setup
+ENV WORKSPACE=${WORKSPACE}
 ENV DEBIAN_FRONTEND=noninteractive
 ENV CUDA_HOME=/usr/local/cuda
 ENV PATH=${CUDA_HOME}/bin:$PATH
 ENV LD_LIBRARY_PATH=${CUDA_HOME}/lib64:$LD_LIBRARY_PATH
 ENV PYTHONPATH=/usr/local/lib/python3.8/dist-packages:${PYTHONPATH}
+
+SHELL ["/bin/bash", "-c"]
+
+WORKDIR ${ROOT_DIRECTORY}
 
 # INSTALL System Dependencies
 RUN --mount=target=/var/lib/apt/lists,type=cache,id=apt \
@@ -113,20 +116,21 @@ RUN curl -sSL https://raw.githubusercontent.com/ros/rosdistro/master/ros.key \
 RUN --mount=target=/var/lib/apt/lists,type=cache,id=apt \
     --mount=target=/var/cache/apt,type=cache,id=apt \
     apt-get update && apt-get install -y --no-install-recommends \
-    ros-${DISTRO}-ros-base \
-    ros-${DISTRO}-rviz2 \
+    ros-${ROS_DISTRO}-ros-base \
+    ros-${ROS_DISTRO}-rviz2 \
+    ros-${ROS_DISTRO}-rmw-cyclonedds-cpp \
+    ros-${ROS_DISTRO}-image-transport-plugins \
     python3-colcon-common-extensions \
     python3-rosdep \
     libqt5svg5
 
 # Source the ROS distro
-RUN echo "source /opt/ros/$DISTRO/setup.bash" >> ~/.bashrc
-RUN echo "source /usr/share/colcon_argcomplete/hook/colcon-argcomplete.bash" >> ~/.bashrc
-RUN echo "source /usr/share/colcon_cd/function/colcon_cd.sh" >> ~/.bashrc
-RUN echo "export _colcon_cd_root=/opt/ros/$DISTRO/" >> ~/.bashrc
+RUN echo "source /opt/ros/$ROS_DISTRO/setup.bash" >> ${ROOT_DIRECTORY}/.bashrc
+RUN echo "source /usr/share/colcon_argcomplete/hook/colcon-argcomplete.bash" >> ${ROOT_DIRECTORY}/.bashrc
+RUN echo "source /usr/share/colcon_cd/function/colcon_cd.sh" >> ${ROOT_DIRECTORY}/.bashrc
+RUN echo "export _colcon_cd_root=/opt/ros/$ROS_DISTRO/" >> ${ROOT_DIRECTORY}/.bashrc
 
-# Copy Workspace into the container
-# COPY workspace /root/workspace
+WORKDIR ${WORKSPACE}
 
 ################################################ BASE PRODUCTION IMAGE ################################################
 FROM base AS prod
@@ -135,35 +139,38 @@ ARG ROOT_DIRECTORY
 ARG WORKSPACE
 ARG DISTRO
 
-# Add source files
-# COPY external/ external
-
-# Setup For deployment
+# Copy and build custom ROS packages
+COPY ros_workspace ${WORKSPACE}/ros_workspace
+COPY scripts ${WORKSPACE}/scripts
+COPY colcon_build.sh colcon_build.sh
+RUN . /opt/ros/${ROS_DISTRO}/setup.bash && ./colcon_build.sh
+# To automatically source ROS and colcon in new bash terminal
+RUN echo "source $ROOT_DIRECTORY/install/setup.bash" >> ${ROOT_DIRECTORY}/.bashrc
 
 ################################################ BASE DEVELOPMENT IMAGE ################################################
 FROM base AS dev
 ARG REPOSITORY
 ARG ROOT_DIRECTORY
 ARG WORKSPACE
-ARG DISTRO
 
 # additional thing needed but should not be in production
 RUN --mount=target=/var/lib/apt/lists,type=cache,id=apt \
     --mount=target=/var/cache/apt,type=cache,id=apt \
     apt-get update && apt-get install -y --no-install-recommends \
     ssh \
-    git
+    git \
+    docker.io
 
 # Install development python packages
 COPY .devcontainer/requirements.txt .
 RUN --mount=type=cache,id=pip,target=/root/.cache/${REPOSITORY} \
     python3 -m pip install --upgrade -r requirements.txt
 
-RUN echo alias ll="'ls -alF'" >> ~/.bashrc
+RUN echo alias ll="'ls -alF'" >> ${ROOT_DIRECTORY}/.bashrc
 
 # Add Git autocompletion
-RUN echo "source /usr/share/bash-completion/completions/git" >> ~/.bashrc
+RUN echo "source /usr/share/bash-completion/completions/git" >> ${ROOT_DIRECTORY}/.bashrc
 
-# Set this for podman devcontainer mounting source code folder from host
+# Set this for devcontainer mounting source code folder from host
 # otherwise there is warning dubious ownership
 RUN git config --global --add safe.directory "*"
