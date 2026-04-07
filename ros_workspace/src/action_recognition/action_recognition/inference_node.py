@@ -18,7 +18,7 @@ inference_node.py
 =================
 ROS2 node for real-time action recognition using a trained UST-SSM model.
 
-Supports two input modes (controlled by the ``input_mode`` parameter):
+Supports two input modes (controlled by the ``--input_mode`` argument):
 
   ``pointcloud`` (default)
       Subscribes to sensor_msgs/PointCloud2 and extracts XYZ points directly.
@@ -35,33 +35,25 @@ Published topics
   /action_recognition/result   (std_msgs/String)   — predicted class name
   /action_recognition/scores   (std_msgs/String)   — JSON top-K scores
 
-Parameters (ROS2)
------------------
-  checkpoint_path      : str   — path to trained .pth checkpoint (required)
-  input_mode           : str   — 'pointcloud' or 'depth' (default: pointcloud)
-  pointcloud_topic     : str   — PointCloud2 topic (default: /camera/depth/color/points)
-  depth_topic          : str   — depth image topic (default: /camera/depth/image_rect_raw/viz)
-  confidence_threshold : float — minimum confidence to publish (default: 0.3)
-  inference_rate       : float — max inferences per second (default: 2.0)
-  device               : str   — 'cuda' or 'cpu' (default: cuda)
-
 Usage
 -----
   # Point cloud input (default):
-  ros2 run action_recognition inference_node \\
-      --ros-args \\
-      -p checkpoint_path:=./checkpoints/best.pth \\
-      -p pointcloud_topic:=/camera/depth/color/points
+  ros2 run action_recognition inference_node -- \\
+      --checkpoint ./checkpoints/best.pth \\
+      --pointcloud_topic /camera/depth/color/points
 
   # Depth image input:
-  ros2 run action_recognition inference_node \\
-      --ros-args \\
-      -p checkpoint_path:=./checkpoints/best.pth \\
-      -p input_mode:=depth \\
-      -p depth_topic:=/camera/depth/image_rect_raw/viz
+  ros2 run action_recognition inference_node -- \\
+      --checkpoint ./checkpoints/best.pth \\
+      --input_mode depth \\
+      --depth_topic /camera/depth/image_rect_raw/viz
+
+  # Show all options:
+  ros2 run action_recognition inference_node -- --help
 """
 from __future__ import annotations
 
+import argparse
 import contextlib
 import json
 import logging
@@ -74,7 +66,6 @@ import torch
 
 try:
     import rclpy
-    from rcl_interfaces.msg import ParameterDescriptor, ParameterType
     from rclpy.node import Node
     from rclpy.qos import qos_profile_sensor_data
     from sensor_msgs.msg import Image, PointCloud2
@@ -88,6 +79,70 @@ from action_recognition.models import build_model
 from action_recognition.utils.depth import CameraIntrinsics, depth_image_to_pointcloud, normalize_pointcloud
 
 log = logging.getLogger("inference_node")
+
+logging.basicConfig(
+    level=logging.INFO,
+    format="%(asctime)s [%(levelname)s] %(name)s: %(message)s",
+)
+
+
+# ─────────────────────────────────────────────────────────────────────────────
+# Argument parsing
+# ─────────────────────────────────────────────────────────────────────────────
+
+
+def parse_args() -> argparse.Namespace:
+    p = argparse.ArgumentParser(
+        description="UST-SSM Action Recognition — Inference Node",
+        formatter_class=argparse.ArgumentDefaultsHelpFormatter,
+    )
+
+    # Required
+    p.add_argument(
+        "--checkpoint",
+        required=True,
+        help="Path to trained .pth checkpoint file",
+    )
+
+    # Input mode
+    p.add_argument(
+        "--input_mode",
+        default="pointcloud",
+        choices=["pointcloud", "depth"],
+        help="Input source: 'pointcloud' (PointCloud2) or 'depth' (Image 16UC1)",
+    )
+    p.add_argument(
+        "--pointcloud_topic",
+        default="/camera/depth/color/points",
+        help="PointCloud2 topic (pointcloud mode)",
+    )
+    p.add_argument(
+        "--depth_topic",
+        default="/camera/depth/image_rect_raw/viz",
+        help="Decompressed depth image topic (depth mode)",
+    )
+
+    # Inference control
+    p.add_argument(
+        "--confidence_threshold",
+        type=float,
+        default=0.3,
+        help="Minimum confidence to publish a prediction",
+    )
+    p.add_argument(
+        "--inference_rate",
+        type=float,
+        default=2.0,
+        help="Maximum inferences per second",
+    )
+    p.add_argument(
+        "--device",
+        default="cuda",
+        choices=["cuda", "cpu"],
+        help="Inference device",
+    )
+
+    return p.parse_args()
 
 
 # ─────────────────────────────────────────────────────────────────────────────
@@ -197,97 +252,23 @@ class ActionRecognitionNode(Node):  # type: ignore[misc]
     point cloud (N, 3), and runs the UST-SSM model at a configurable rate.
     """
 
-    def __init__(self) -> None:
+    def __init__(self, args: argparse.Namespace) -> None:
         super().__init__("action_recognition_inference")
 
-        # ── Declare parameters ───────────────────────────────────────────────
-        self.declare_parameter(
-            "checkpoint_path",
-            "",
-            ParameterDescriptor(
-                type=ParameterType.PARAMETER_STRING,
-                description="Path to trained .pth checkpoint file",
-            ),
-        )
-        self.declare_parameter(
-            "input_mode",
-            "pointcloud",
-            ParameterDescriptor(
-                type=ParameterType.PARAMETER_STRING,
-                description="Input mode: 'pointcloud' or 'depth'",
-            ),
-        )
-        self.declare_parameter(
-            "pointcloud_topic",
-            "/camera/depth/color/points",
-            ParameterDescriptor(
-                type=ParameterType.PARAMETER_STRING,
-                description="PointCloud2 topic (pointcloud mode)",
-            ),
-        )
-        self.declare_parameter(
-            "depth_topic",
-            "/camera/depth/image_rect_raw/viz",
-            ParameterDescriptor(
-                type=ParameterType.PARAMETER_STRING,
-                description="Decompressed depth image topic (depth mode)",
-            ),
-        )
-        self.declare_parameter(
-            "confidence_threshold",
-            0.3,
-            ParameterDescriptor(
-                type=ParameterType.PARAMETER_DOUBLE,
-                description="Minimum confidence to publish a prediction",
-            ),
-        )
-        self.declare_parameter(
-            "inference_rate",
-            2.0,
-            ParameterDescriptor(
-                type=ParameterType.PARAMETER_DOUBLE,
-                description="Maximum inferences per second",
-            ),
-        )
-        self.declare_parameter(
-            "device",
-            "cuda",
-            ParameterDescriptor(
-                type=ParameterType.PARAMETER_STRING,
-                description="Inference device: 'cuda' or 'cpu'",
-            ),
-        )
-
-        # ── Read parameters ──────────────────────────────────────────────────
-        checkpoint_path = self.get_parameter("checkpoint_path").value
-        self._input_mode = self.get_parameter("input_mode").value
-        pointcloud_topic = self.get_parameter("pointcloud_topic").value
-        depth_topic = self.get_parameter("depth_topic").value
-        self._confidence_threshold = self.get_parameter("confidence_threshold").value
-        inference_rate = self.get_parameter("inference_rate").value
-        device_str = self.get_parameter("device").value
-
-        if self._input_mode not in ("pointcloud", "depth"):
-            self.get_logger().fatal(f"Invalid input_mode '{self._input_mode}'. Use 'pointcloud' or 'depth'.")
-            raise SystemExit(1)
-
-        if not checkpoint_path:
-            self.get_logger().fatal(
-                "checkpoint_path parameter is required. "
-                "Usage: ros2 run action_recognition inference_node "
-                "--ros-args -p checkpoint_path:=./checkpoints/best.pth"
-            )
-            raise SystemExit(1)
+        # ── Store CLI args ───────────────────────────────────────────────────
+        self._input_mode = args.input_mode
+        self._confidence_threshold = args.confidence_threshold
 
         # ── Device ───────────────────────────────────────────────────────────
+        device_str = args.device
         if device_str == "cuda" and not torch.cuda.is_available():
             self.get_logger().warn("CUDA not available — using CPU")
             device_str = "cpu"
         self._device = torch.device(device_str)
 
         # ── Load model ───────────────────────────────────────────────────────
-        self.get_logger().info(f"Loading checkpoint: {checkpoint_path}")
-        self._model, self._cfg, self._class_names = load_checkpoint(checkpoint_path, self._device)
+        self.get_logger().info(f"Loading checkpoint: {args.checkpoint}")
+        self._model, self._cfg, self._class_names = load_checkpoint(args.checkpoint, self._device)
         self._T = self._cfg.get("T", 8)
         self._N = self._cfg.get("N", 512)
         self._intrinsics = CameraIntrinsics.default_realsense_d435()
@@ -308,27 +289,27 @@ class ActionRecognitionNode(Node):  # type: ignore[misc]
         if self._input_mode == "pointcloud":
             self._sub = self.create_subscription(
                 PointCloud2,
-                pointcloud_topic,
+                args.pointcloud_topic,
                 self._on_pointcloud,
                 qos_profile_sensor_data,
             )
-            self.get_logger().info(f"Mode: pointcloud — subscribed to {pointcloud_topic}")
+            self.get_logger().info(f"Mode: pointcloud — subscribed to {args.pointcloud_topic}")
         else:
             self._sub = self.create_subscription(
                 Image,
-                depth_topic,
+                args.depth_topic,
                 self._on_depth,
                 qos_profile_sensor_data,
             )
-            self.get_logger().info(f"Mode: depth — subscribed to {depth_topic}")
+            self.get_logger().info(f"Mode: depth — subscribed to {args.depth_topic}")
 
         # ── Rate limiter ─────────────────────────────────────────────────────
-        timer_period = 1.0 / max(inference_rate, 0.1)
+        timer_period = 1.0 / max(args.inference_rate, 0.1)
         self._inference_ready = False
         self._timer = self.create_timer(timer_period, self._run_inference)
 
         self.get_logger().info(
-            f"Inference node ready — rate={inference_rate:.1f} Hz, " f"threshold={self._confidence_threshold}"
+            f"Inference node ready — rate={args.inference_rate:.1f} Hz, " f"threshold={self._confidence_threshold}"
         )
 
     # ── PointCloud2 callback ─────────────────────────────────────────────────
@@ -438,13 +419,23 @@ class ActionRecognitionNode(Node):  # type: ignore[misc]
 # ─────────────────────────────────────────────────────────────────────────────
 
 
-def main(args: Optional[List[str]] = None) -> None:
+def main(ros_args: Optional[List[str]] = None) -> None:
     if not _ROS_AVAILABLE:
         print("ERROR: rclpy not available. Run inside a ROS2 environment.")
         raise SystemExit(1)
 
-    rclpy.init(args=args)
-    node = ActionRecognitionNode()
+    args = parse_args()
+
+    log.info(f"Checkpoint   : {args.checkpoint}")
+    log.info(f"Input mode   : {args.input_mode}")
+    log.info(f"Device       : {args.device}")
+    if args.input_mode == "pointcloud":
+        log.info(f"PC topic     : {args.pointcloud_topic}")
+    else:
+        log.info(f"Depth topic  : {args.depth_topic}")
+
+    rclpy.init(args=ros_args)
+    node = ActionRecognitionNode(args)
     with contextlib.suppress(KeyboardInterrupt):
         rclpy.spin(node)
     node.destroy_node()

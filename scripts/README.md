@@ -138,26 +138,30 @@ The node supports two input modes:
 - **`pointcloud`** (default) — subscribes to `sensor_msgs/PointCloud2`
 - **`depth`** — subscribes to `sensor_msgs/Image` (16UC1 depth) and back-projects to point clouds
 
+### Show all options
+
+```bash
+ros2 run action_recognition inference_node -- --help
+```
+
 ### Point cloud input (default)
 
 ```bash
-ros2 run action_recognition inference_node \
-    --ros-args \
-    -p checkpoint_path:=./checkpoints/best.pth \
-    -p pointcloud_topic:=/camera/depth/color/points \
-    -p confidence_threshold:=0.3 \
-    -p inference_rate:=2.0 \
-    -p device:=cuda
+ros2 run action_recognition inference_node -- \
+    --checkpoint ./checkpoints/best.pth \
+    --pointcloud_topic /camera/depth/color/points \
+    --confidence_threshold 0.3 \
+    --inference_rate 2.0 \
+    --device cuda
 ```
 
 ### Depth image input (fallback)
 
 ```bash
-ros2 run action_recognition inference_node \
-    --ros-args \
-    -p checkpoint_path:=./checkpoints/best.pth \
-    -p input_mode:=depth \
-    -p depth_topic:=/camera/depth/image_rect_raw/viz
+ros2 run action_recognition inference_node -- \
+    --checkpoint ./checkpoints/best.pth \
+    --input_mode depth \
+    --depth_topic /camera/depth/image_rect_raw/viz
 ```
 
 ### With a recorded bag (offline testing)
@@ -170,8 +174,8 @@ ros2 bag play /path/to/recorded_bag
 In another terminal launch the image handling pipeline + inference:
 ```bash
 ros2 launch action_recognition image_handling.launch.py &
-ros2 run action_recognition inference_node \
-    --ros-args -p checkpoint_path:=./checkpoints/best.pth
+ros2 run action_recognition inference_node -- \
+    --checkpoint ./checkpoints/best.pth
 ```
 
 ### Published topics
