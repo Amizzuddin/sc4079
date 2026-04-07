@@ -147,7 +147,7 @@ class SetAbstraction(nn.Module):
             layers += [
                 nn.Conv2d(last_dim, out_dim, 1, bias=False),
                 nn.BatchNorm2d(out_dim),
-                nn.ReLU(inplace=True),
+                nn.ReLU(inplace=False),
             ]
             last_dim = out_dim
         self.mlp = nn.Sequential(*layers)

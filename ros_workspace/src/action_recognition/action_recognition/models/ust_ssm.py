@@ -49,7 +49,7 @@ class SpatialTemporalSelectionScanning(nn.Module):
         super().__init__()
         self.prompt_mlp = nn.Sequential(
             nn.Linear(d_model, d_model),
-            nn.ReLU(inplace=True),
+            nn.ReLU(inplace=False),
             nn.Linear(d_model, d_model),
         )
         self.score_proj = nn.Linear(d_model * 2, 1)
@@ -102,7 +102,7 @@ class SpatioTemporalStructureAggregation(nn.Module):
             ),  # depthwise temporal
             nn.Conv3d(d_model, d_model, kernel_size=1, bias=False),
             nn.BatchNorm3d(d_model),
-            nn.ReLU(inplace=True),
+            nn.ReLU(inplace=False),
         )
 
     def forward(self, tokens: Tensor) -> Tensor:
@@ -172,9 +172,10 @@ class TemporalInteractionSampling(nn.Module):
         enhanced, _ = self.attn(anchor, non_anchor, non_anchor)
         anchor = self.norm(anchor + enhanced)
 
-        # Write back
-        tokens_3d[:, 0::2] = anchor.view(B, -1, N, D)
-        return tokens_3d.reshape(B, L, D)
+        # Write back (clone to avoid in-place modification of a view)
+        out = tokens_3d.clone()
+        out[:, 0::2] = anchor.view(B, -1, N, D)
+        return out.reshape(B, L, D)
 
 
 # ─────────────────────────────────────────────────────────────────────────────
@@ -282,7 +283,7 @@ class USTSSM(nn.Module):
         # ── Classification head ───────────────────────────────────────────────
         self.head = nn.Sequential(
             nn.Linear(d_model, d_model),
-            nn.ReLU(inplace=True),
+            nn.ReLU(inplace=False),
             nn.Dropout(0.3),
             nn.Linear(d_model, num_classes),
         )
