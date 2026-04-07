@@ -326,10 +326,9 @@ class USTSSM(nn.Module):
         # Process all T frames in one batched forward pass
         pcv_flat = pcv.view(B * T, N, 3)  # (B*T, N, 3)
 
-        # We need features for SA1. Use zero features and let SA1 use
-        # local XYZ geometry (the in_channel=0 path uses raw XYZ offset).
-        # Redefine: pass xyz as both xyz and feat for SA1.
-        feat0 = pcv_flat  # (B*T, N, 3)
+        # SA1 has in_channel=0: it uses only relative XYZ offsets (3 channels).
+        # Pass an empty feature tensor so concat produces (3+0)=3 channels.
+        feat0 = pcv_flat.new_zeros(B * T, N, 0)  # (B*T, N, 0)
         xyz1, feat1 = self.sa1(pcv_flat, feat0)  # (B*T, N//2, 64)
         xyz2, feat2 = self.sa2(xyz1, feat1)  # (B*T, N//4, d_model)
 
