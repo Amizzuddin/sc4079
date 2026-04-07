@@ -7,7 +7,6 @@
   "initializeCommand": "./.devcontainer/initialize_command.sh",
   // "initializeCommand": "./run init dev x86_64 foxy",
   "postStartCommand": "./.devcontainer/post_start_command.sh",
-  // "postStartCommand": ["bash", "-c", ".devcontainer/post_start_command.sh"],
   "customizations": {
     "vscode": {
       "extensions": [
