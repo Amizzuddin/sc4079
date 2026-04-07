@@ -184,6 +184,9 @@ ros2 run action_recognition inference_node -- \
 |-------|------|-------------|
 | `/action_recognition/result` | `std_msgs/String` | Predicted class name with confidence, e.g. `"forward_kick (0.87)"` |
 | `/action_recognition/scores` | `std_msgs/String` | JSON with top-5 class scores for debugging |
+| `/action_recognition/marker` | `visualization_msgs/MarkerArray` | RViz marker: dark panel + colour-coded action label + confidence bar |
+
+The marker display is already configured in `development.rviz` — just open RViz with the config and it will show the **ActionRecognition** display automatically.
 
 ### Inference parameters
 

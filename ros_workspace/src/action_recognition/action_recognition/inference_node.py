@@ -70,6 +70,7 @@ try:
     from rclpy.qos import qos_profile_sensor_data
     from sensor_msgs.msg import Image, PointCloud2
     from std_msgs.msg import String
+    from visualization_msgs.msg import Marker, MarkerArray
 
     _ROS_AVAILABLE = True
 except ImportError:
@@ -284,6 +285,7 @@ class ActionRecognitionNode(Node):  # type: ignore[misc]
         # ── Publishers ───────────────────────────────────────────────────────
         self._pub_result = self.create_publisher(String, "/action_recognition/result", 10)
         self._pub_scores = self.create_publisher(String, "/action_recognition/scores", 10)
+        self._pub_marker = self.create_publisher(MarkerArray, "/action_recognition/marker", 10)
 
         # ── Subscriber (based on input mode) ─────────────────────────────────
         if self._input_mode == "pointcloud":
@@ -412,6 +414,106 @@ class ActionRecognitionNode(Node):  # type: ignore[misc]
         scores_msg = String()
         scores_msg.data = json.dumps(scores, indent=None)
         self._pub_scores.publish(scores_msg)
+
+        # Publish RViz marker (always, so the HUD stays visible)
+        self._publish_marker(pred_name, pred_conf, pred_conf >= self._confidence_threshold)
+
+    # ── RViz marker publishing ───────────────────────────────────────────────
+
+    def _publish_marker(self, action_name: str, confidence: float, above_threshold: bool) -> None:
+        """
+        Publish a MarkerArray with a background panel and text label to RViz.
+
+        The marker is placed at a fixed position in front of the camera so it
+        acts as a heads-up display.  Colour reflects confidence:
+          green  (≥0.7), yellow (≥0.4), red (<0.4 or below threshold).
+        """
+        now = self.get_clock().now().to_msg()
+        frame_id = "camera_link"
+
+        # ── Colour based on confidence ───────────────────────────────────────
+        if not above_threshold:
+            r, g, b = 0.6, 0.6, 0.6  # grey when below threshold
+            label = f"({confidence:.0%})"
+        elif confidence >= 0.7:
+            r, g, b = 0.15, 0.85, 0.25  # green
+            label = action_name.replace("_", " ").title()
+        elif confidence >= 0.4:
+            r, g, b = 1.0, 0.85, 0.0  # yellow
+            label = action_name.replace("_", " ").title()
+        else:
+            r, g, b = 1.0, 0.3, 0.2  # red
+            label = action_name.replace("_", " ").title()
+
+        display_text = f"{label}\n{confidence:.0%}"
+
+        # ── Background panel (CUBE) ──────────────────────────────────────────
+        bg = Marker()
+        bg.header.stamp = now
+        bg.header.frame_id = frame_id
+        bg.ns = "action_recognition"
+        bg.id = 0
+        bg.type = Marker.CUBE
+        bg.action = Marker.ADD
+        # Position: slightly in front of camera, top-right area
+        bg.pose.position.x = 0.0
+        bg.pose.position.y = -0.35
+        bg.pose.position.z = 0.45
+        bg.pose.orientation.w = 1.0
+        bg.scale.x = 0.01  # thin panel
+        bg.scale.y = 0.45  # width
+        bg.scale.z = 0.15  # height
+        bg.color.r = 0.1
+        bg.color.g = 0.1
+        bg.color.b = 0.1
+        bg.color.a = 0.75
+        bg.lifetime.sec = 2  # auto-expire if node stops
+
+        # ── Text label (TEXT_VIEW_FACING) ────────────────────────────────────
+        txt = Marker()
+        txt.header.stamp = now
+        txt.header.frame_id = frame_id
+        txt.ns = "action_recognition"
+        txt.id = 1
+        txt.type = Marker.TEXT_VIEW_FACING
+        txt.action = Marker.ADD
+        txt.pose.position.x = 0.0
+        txt.pose.position.y = -0.35
+        txt.pose.position.z = 0.45
+        txt.pose.orientation.w = 1.0
+        txt.scale.z = 0.06  # text height in metres
+        txt.color.r = r
+        txt.color.g = g
+        txt.color.b = b
+        txt.color.a = 1.0
+        txt.text = display_text
+        txt.lifetime.sec = 2
+
+        # ── Confidence bar (CUBE, horizontal) ────────────────────────────────
+        bar = Marker()
+        bar.header.stamp = now
+        bar.header.frame_id = frame_id
+        bar.ns = "action_recognition"
+        bar.id = 2
+        bar.type = Marker.CUBE
+        bar.action = Marker.ADD
+        bar_width = 0.40 * confidence  # proportional to confidence
+        bar.pose.position.x = 0.0
+        bar.pose.position.y = -0.35 - (0.40 - bar_width) / 2.0 * 0  # centred
+        bar.pose.position.z = 0.36
+        bar.pose.orientation.w = 1.0
+        bar.scale.x = 0.008
+        bar.scale.y = bar_width
+        bar.scale.z = 0.015
+        bar.color.r = r
+        bar.color.g = g
+        bar.color.b = b
+        bar.color.a = 0.9
+        bar.lifetime.sec = 2
+
+        ma = MarkerArray()
+        ma.markers = [bg, txt, bar]
+        self._pub_marker.publish(ma)
 
 
 # ─────────────────────────────────────────────────────────────────────────────

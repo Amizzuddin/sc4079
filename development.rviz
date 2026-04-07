@@ -68,6 +68,7 @@ Visualization Manager:
         Value: /camera/color/image_raw
       Value: true
       Visibility:
+        ActionRecognition: true
         CompressedCamera: true
         CompressedDepth: true
         Grid: true
@@ -89,6 +90,7 @@ Visualization Manager:
         Value: /camera/depth/image_rect_raw
       Value: true
       Visibility:
+        ActionRecognition: true
         CompressedCamera: true
         CompressedDepth: true
         Grid: true
@@ -110,6 +112,7 @@ Visualization Manager:
         Value: /camera/color/image_raw/viz
       Value: false
       Visibility:
+        ActionRecognition: true
         CompressedDepth: true
         Grid: true
         PointCloud2: true
@@ -131,6 +134,7 @@ Visualization Manager:
         Value: /camera/depth/image_rect_raw/viz
       Value: false
       Visibility:
+        ActionRecognition: true
         CompressedCamera: true
         Grid: true
         PointCloud2: true
@@ -171,6 +175,18 @@ Visualization Manager:
         Value: /camera/depth/color/points
       Use Fixed Frame: true
       Use rainbow: true
+      Value: true
+    - Class: rviz_default_plugins/MarkerArray
+      Enabled: true
+      Name: ActionRecognition
+      Namespaces:
+        action_recognition: true
+      Topic:
+        Depth: 5
+        Durability Policy: Volatile
+        History Policy: Keep Last
+        Reliability Policy: Reliable
+        Value: /action_recognition/marker
       Value: true
   Enabled: true
   Global Options:
