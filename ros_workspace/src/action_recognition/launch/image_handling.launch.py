@@ -111,5 +111,30 @@ def generate_launch_description() -> LaunchDescription:
             #         }
             #     ],
             # ),
+            # ── Person detection + inference pipeline ────────────────────
+            # Uncomment to enable person-gated action recognition:
+            # Node(
+            #     package="action_recognition",
+            #     executable="person_detector",
+            #     name="person_detector",
+            #     output="screen",
+            #     arguments=[
+            #         "--pointcloud_topic", "/camera/depth/color/points",
+            #         "--detection_rate", "5.0",
+            #     ],
+            # ),
+            # Node(
+            #     package="action_recognition",
+            #     executable="inference_node",
+            #     name="action_recognition_inference",
+            #     output="screen",
+            #     arguments=[
+            #         "--checkpoint", "./checkpoints/best.pth",
+            #         "--input_mode", "pointcloud",
+            #         "--pointcloud_topic", "/camera/depth/color/points",
+            #         "--inference_rate", "2.0",
+            #         "--device", "cuda",
+            #     ],
+            # ),
         ]
     )

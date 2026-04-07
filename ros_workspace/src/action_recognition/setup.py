@@ -27,6 +27,7 @@ setup(
             "camera_info_relay = action_recognition.camera_info_relay:main",
             "model_training = action_recognition.model_training:main",
             "inference_node = action_recognition.inference_node:main",
+            "person_detector = action_recognition.person_detector_node:main",
         ],
     },
 )

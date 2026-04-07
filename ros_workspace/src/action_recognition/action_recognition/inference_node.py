@@ -12,37 +12,41 @@
 #  ----------   ---   -------------------------------------------------------- #
 #  2026-04-07         Initial implementation (depth image input)               #
 #  2026-04-07         Add PointCloud2 input support as primary mode             #
+#  2026-04-07         Integrate with person_detector_node (per-person infer)   #
 ################################################################################
 """
 inference_node.py
 =================
 ROS2 node for real-time action recognition using a trained UST-SSM model.
 
-Supports two input modes (controlled by the ``--input_mode`` argument):
+Requires ``person_detector`` to be running. The inference node:
+  1. Subscribes to PointCloud2 (or depth Image) for raw point data.
+  2. Subscribes to ``/person_detection/persons`` (JSON) from the person
+     detector, which provides per-person bounding boxes.
+  3. For each detected person, crops the point cloud to the person’s
+     bounding box, buffers T frames, and runs UST-SSM.
+  4. Publishes per-person action results + 3D bounding box markers.
 
-  ``pointcloud`` (default)
-      Subscribes to sensor_msgs/PointCloud2 and extracts XYZ points directly.
-
-  ``depth``
-      Subscribes to sensor_msgs/Image (16UC1 / 32FC1 depth) and converts
-      each frame to a point cloud via pinhole back-projection.
-
-In both modes the node buffers T frames in a sliding window, normalises
-each point cloud, and runs the UST-SSM model to predict an action class.
+If no persons are detected, **no inference runs** (saves GPU).
 
 Published topics
 ----------------
   /action_recognition/result   (std_msgs/String)   — predicted class name
   /action_recognition/scores   (std_msgs/String)   — JSON top-K scores
+  /action_recognition/marker   (MarkerArray)        — per-person 3D bbox
 
 Usage
 -----
-  # Point cloud input (default):
+  # First start the person detector:
+  ros2 run action_recognition person_detector -- \\
+      --pointcloud_topic /camera/depth/color/points
+
+  # Then start inference (pointcloud mode):
   ros2 run action_recognition inference_node -- \\
       --checkpoint ./checkpoints/best.pth \\
       --pointcloud_topic /camera/depth/color/points
 
-  # Depth image input:
+  # Depth image mode:
   ros2 run action_recognition inference_node -- \\
       --checkpoint ./checkpoints/best.pth \\
       --input_mode depth \\
@@ -245,12 +249,24 @@ def _sample_or_pad(pts: np.ndarray, num_points: int) -> np.ndarray:
 # ─────────────────────────────────────────────────────────────────────────────
 
 
+class _PersonTracker:
+    """Per-person sliding window of normalised point cloud frames."""
+
+    def __init__(self, person_id: str, T: int) -> None:
+        self.person_id = person_id
+        self.frames: deque[np.ndarray] = deque(maxlen=T)
+        self.bbox_min: Optional[np.ndarray] = None
+        self.bbox_max: Optional[np.ndarray] = None
+
+
 class ActionRecognitionNode(Node):  # type: ignore[misc]
     """
     Real-time action recognition from a point cloud or depth image stream.
 
-    Maintains a sliding window of T frames, converts each to a normalised
-    point cloud (N, 3), and runs the UST-SSM model at a configurable rate.
+    Integrates with ``person_detector`` node:
+      - Subscribes to ``/person_detection/persons`` for per-person bounding boxes.
+      - Crops the raw point cloud per-person, buffers T frames, runs UST-SSM.
+      - No persons detected → no inference (saves GPU, avoids false positives).
     """
 
     def __init__(self, args: argparse.Namespace) -> None:
@@ -279,17 +295,31 @@ class ActionRecognitionNode(Node):  # type: ignore[misc]
         )
         self.get_logger().info(f"Classes: {self._class_names}")
 
-        # ── Sliding window buffer (stores (N, 3) point clouds) ───────────────
-        self._frame_buffer: deque[np.ndarray] = deque(maxlen=self._T)
-        # Keep latest raw (un-normalised) points for bounding-box visualisation
-        self._latest_raw_pts: Optional[np.ndarray] = None
+        # ── Per-person trackers ──────────────────────────────────────────────
+        self._trackers: dict[str, _PersonTracker] = {}
+
+        # ── Latest raw point cloud (all scene points) ────────────────────────
+        self._latest_xyz: Optional[np.ndarray] = None
+        self._sensor_frame_id: str = "camera_link"
+
+        # ── Latest person detections from person_detector_node ────────────────
+        self._latest_persons: list[dict] = []
 
         # ── Publishers ───────────────────────────────────────────────────────
         self._pub_result = self.create_publisher(String, "/action_recognition/result", 10)
         self._pub_scores = self.create_publisher(String, "/action_recognition/scores", 10)
         self._pub_marker = self.create_publisher(MarkerArray, "/action_recognition/marker", 10)
 
-        # ── Subscriber (based on input mode) ─────────────────────────────────
+        # ── Person detection subscriber ──────────────────────────────────────
+        self._sub_persons = self.create_subscription(
+            String,
+            "/person_detection/persons",
+            self._on_persons,
+            10,
+        )
+        self.get_logger().info("Subscribed to /person_detection/persons")
+
+        # ── Point cloud / depth subscriber ───────────────────────────────────
         if self._input_mode == "pointcloud":
             self._sub = self.create_subscription(
                 PointCloud2,
@@ -309,34 +339,39 @@ class ActionRecognitionNode(Node):  # type: ignore[misc]
 
         # ── Rate limiter ─────────────────────────────────────────────────────
         timer_period = 1.0 / max(args.inference_rate, 0.1)
-        self._inference_ready = False
         self._timer = self.create_timer(timer_period, self._run_inference)
 
         self.get_logger().info(
             f"Inference node ready — rate={args.inference_rate:.1f} Hz, " f"threshold={self._confidence_threshold}"
         )
 
+    # ── Person detection callback ────────────────────────────────────────────
+
+    def _on_persons(self, msg: "String") -> None:
+        """Receive person detections from person_detector_node."""
+        try:
+            data = json.loads(msg.data)
+            self._latest_persons = data.get("persons", [])
+            frame_id = data.get("frame_id", "camera_link")
+            if frame_id:
+                self._sensor_frame_id = frame_id
+        except (json.JSONDecodeError, KeyError) as e:
+            self.get_logger().warn(f"Person detection parse error: {e}", throttle_duration_sec=5.0)
+
     # ── PointCloud2 callback ─────────────────────────────────────────────────
 
     def _on_pointcloud(self, msg: "PointCloud2") -> None:
-        """Extract XYZ, sub-sample to N points, normalise, and buffer."""
+        """Cache latest full-scene XYZ point cloud."""
         try:
-            xyz = pointcloud2_to_xyz(msg)  # (M, 3) float32
-            pts = _sample_or_pad(xyz, self._N)  # (N, 3)
-            self._latest_raw_pts = pts.copy()  # store before normalisation
-            pts = normalize_pointcloud(pts)  # (N, 3)
+            self._latest_xyz = pointcloud2_to_xyz(msg)
+            self._sensor_frame_id = msg.header.frame_id or "camera_link"
         except Exception as e:
             self.get_logger().warn(f"PointCloud2 parse error: {e}", throttle_duration_sec=5.0)
-            return
-
-        self._frame_buffer.append(pts)
-        if len(self._frame_buffer) >= self._T:
-            self._inference_ready = True
 
     # ── Depth callback ───────────────────────────────────────────────────────
 
     def _on_depth(self, msg: "Image") -> None:
-        """Convert depth image to point cloud, normalise, and buffer."""
+        """Convert depth image to point cloud (full scene) and cache."""
         depth: np.ndarray
         try:
             if msg.encoding == "16UC1":
@@ -354,190 +389,270 @@ class ActionRecognitionNode(Node):  # type: ignore[misc]
             return
 
         try:
-            pts = depth_image_to_pointcloud(depth, self._intrinsics, self._N)
-            self._latest_raw_pts = pts.copy()  # store before normalisation
-            pts = normalize_pointcloud(pts)
+            full_n = max(self._N * 4, 2048)
+            self._latest_xyz = depth_image_to_pointcloud(depth, self._intrinsics, full_n)
+            self._sensor_frame_id = msg.header.frame_id or "camera_link"
         except Exception as e:
             self.get_logger().warn(f"Depth→pointcloud error: {e}", throttle_duration_sec=5.0)
-            return
 
-        self._frame_buffer.append(pts)
-        if len(self._frame_buffer) >= self._T:
-            self._inference_ready = True
+    # ── Per-person point cloud cropping ──────────────────────────────────────
 
-    # ── Inference (timer-driven) ─────────────────────────────────────────────
+    def _crop_person_points(self, xyz: np.ndarray, bbox_min: list, bbox_max: list) -> Optional[np.ndarray]:
+        """
+        Crop scene points to a person's bounding box and sub-sample to N.
+
+        Returns (N, 3) point cloud or None if too few points.
+        """
+        bmin = np.array(bbox_min, dtype=np.float32)
+        bmax = np.array(bbox_max, dtype=np.float32)
+        margin = 0.03
+        bmin -= margin
+        bmax += margin
+
+        mask = np.all((xyz >= bmin) & (xyz <= bmax), axis=1)
+        cropped = xyz[mask]
+
+        if cropped.shape[0] < 20:
+            return None
+
+        return _sample_or_pad(cropped, self._N)
+
+    # ── Inference (timer-driven, per-person) ─────────────────────────────────
 
     @torch.no_grad()
     def _run_inference(self) -> None:
-        """Run model inference on the buffered point cloud frames."""
-        if not self._inference_ready:
-            return
-        self._inference_ready = False
+        """
+        Run model inference for each detected person.
 
-        # Snapshot the current buffer (each entry is (N, 3) normalised)
-        frames = list(self._frame_buffer)
-        if len(frames) < self._T:
-            return
+        For each person from person_detector_node:
+          1. Crop the raw scene point cloud to person bbox.
+          2. Normalise and buffer the cropped points in a per-person tracker.
+          3. When the tracker has T frames, run UST-SSM and publish results.
+        """
+        persons = self._latest_persons
+        xyz = self._latest_xyz
 
-        # Stack into point cloud video tensor
-        try:
-            recent_frames = frames[-self._T :]
-            pcv = np.stack(recent_frames, axis=0)  # (T, N, 3)
-            pcv_tensor = torch.from_numpy(pcv).unsqueeze(0).to(self._device, dtype=torch.float32)  # (1, T, N, 3)
-        except Exception as e:
-            self.get_logger().warn(f"Point cloud tensor error: {e}", throttle_duration_sec=5.0)
+        if not persons or xyz is None or xyz.shape[0] < 50:
+            self._clear_markers()
+            self._trackers.clear()
             return
 
-        # Forward pass
-        try:
-            logits = self._model(pcv_tensor)  # (1, C)
-            probs = torch.softmax(logits, dim=-1).squeeze(0).cpu().numpy()
-        except Exception as e:
-            self.get_logger().error(f"Model inference error: {e}", throttle_duration_sec=5.0)
-            return
+        all_markers: list = []
+        active_ids: set[str] = set()
 
-        # Best prediction
-        pred_idx = int(probs.argmax())
-        pred_conf = float(probs[pred_idx])
-        pred_name = self._class_names[pred_idx] if pred_idx < len(self._class_names) else f"class_{pred_idx}"
+        for person in persons:
+            pid = person["id"]
+            active_ids.add(pid)
+            bbox_min = person["bbox_min"]
+            bbox_max = person["bbox_max"]
 
-        # Publish result (only if above threshold)
-        if pred_conf >= self._confidence_threshold:
-            result_msg = String()
-            result_msg.data = f"{pred_name} ({pred_conf:.2f})"
-            self._pub_result.publish(result_msg)
+            # Get or create tracker
+            if pid not in self._trackers:
+                self._trackers[pid] = _PersonTracker(pid, self._T)
+            tracker = self._trackers[pid]
+            tracker.bbox_min = np.array(bbox_min, dtype=np.float32)
+            tracker.bbox_max = np.array(bbox_max, dtype=np.float32)
 
-        # Always publish top-K scores for debugging
-        top_k = min(5, len(probs))
-        top_indices = probs.argsort()[::-1][:top_k]
-        scores = {
-            self._class_names[i] if i < len(self._class_names) else f"class_{i}": float(probs[i]) for i in top_indices
-        }
-        scores_msg = String()
-        scores_msg.data = json.dumps(scores, indent=None)
-        self._pub_scores.publish(scores_msg)
+            # Crop and buffer
+            cropped = self._crop_person_points(xyz, bbox_min, bbox_max)
+            if cropped is None:
+                continue
 
-        # Publish RViz marker (always, so the HUD stays visible)
-        self._publish_marker(pred_name, pred_conf, pred_conf >= self._confidence_threshold)
+            normalised = normalize_pointcloud(cropped)
+            tracker.frames.append(normalised)
 
-    # ── RViz marker publishing ───────────────────────────────────────────────
+            if len(tracker.frames) < self._T:
+                continue
 
-    def _publish_marker(
+            # Stack into tensor and run model
+            try:
+                frames_list = list(tracker.frames)
+                recent = frames_list[-self._T :]
+                pcv = np.stack(recent, axis=0)  # (T, N, 3)
+                pcv_t = torch.from_numpy(pcv).unsqueeze(0).to(self._device, dtype=torch.float32)  # (1, T, N, 3)
+
+                logits = self._model(pcv_t)  # (1, C)
+                probs = torch.softmax(logits, dim=-1).squeeze(0).cpu().numpy()
+            except Exception as e:
+                self.get_logger().error(f"Inference error ({pid}): {e}", throttle_duration_sec=5.0)
+                continue
+
+            # Best prediction
+            pred_idx = int(probs.argmax())
+            pred_conf = float(probs[pred_idx])
+            pred_name = self._class_names[pred_idx] if pred_idx < len(self._class_names) else f"class_{pred_idx}"
+            above = pred_conf >= self._confidence_threshold
+
+            # Publish result
+            if above:
+                result_msg = String()
+                result_msg.data = json.dumps(
+                    {
+                        "person": pid,
+                        "action": pred_name,
+                        "confidence": round(pred_conf, 3),
+                    }
+                )
+                self._pub_result.publish(result_msg)
+
+            # Publish top-K scores
+            top_k = min(5, len(probs))
+            top_indices = probs.argsort()[::-1][:top_k]
+            scores = {
+                self._class_names[i] if i < len(self._class_names) else f"class_{i}": round(float(probs[i]), 4)
+                for i in top_indices
+            }
+            scores_msg = String()
+            scores_msg.data = json.dumps({"person": pid, "scores": scores})
+            self._pub_scores.publish(scores_msg)
+
+            # Build markers for this person
+            person_markers = self._build_person_markers(pid, tracker, pred_name, pred_conf, above)
+            all_markers.extend(person_markers)
+
+        # Remove trackers for persons no longer detected
+        gone = set(self._trackers.keys()) - active_ids
+        for pid in gone:
+            del self._trackers[pid]
+
+        if all_markers:
+            ma = MarkerArray()
+            ma.markers = all_markers
+            self._pub_marker.publish(ma)
+        else:
+            self._clear_markers()
+
+    def _clear_markers(self) -> None:
+        """Publish DELETEALL to remove stale markers."""
+        ma = MarkerArray()
+        m = Marker()
+        m.action = Marker.DELETEALL
+        m.ns = "action_recognition"
+        ma.markers = [m]
+        self._pub_marker.publish(ma)
+
+    # ── Per-person marker building ───────────────────────────────────────────
+
+    def _build_person_markers(
         self,
+        person_id: str,
+        tracker: _PersonTracker,
         action_name: str,
         confidence: float,
         above_threshold: bool,
-    ) -> None:
+    ) -> list:
         """
-        Publish an AlphaAction-style 3D bounding box with an action label.
-
-        The bounding box wraps around the latest raw point cloud.
-        A coloured label bar sits on top of the box showing the predicted
-        action class and confidence.  Colour reflects confidence:
-          green (>=0.7), yellow (>=0.4), red (<0.4), grey (below threshold).
+        Build AlphaAction-style 3D bounding box + action label markers
+        for a single detected person.
         """
-        raw = self._latest_raw_pts
-        if raw is None or raw.shape[0] == 0:
-            return
+        if tracker.bbox_min is None or tracker.bbox_max is None:
+            return []
 
         now = self.get_clock().now().to_msg()
-        frame_id = "camera_link"
+        frame_id = self._sensor_frame_id
 
-        # ── Compute axis-aligned bounding box ────────────────────────────────
-        pt_min = raw.min(axis=0)  # (3,)
-        pt_max = raw.max(axis=0)  # (3,)
-        centre = (pt_min + pt_max) / 2.0
-        extent = pt_max - pt_min  # width/height/depth of box
-        # Add a small margin so the box doesn't clip the outermost points
+        pt_min = tracker.bbox_min
+        pt_max = tracker.bbox_max
         margin = 0.02
-        extent = extent + margin
+        centre = (pt_min + pt_max) / 2.0
+        extent = (pt_max - pt_min) + margin
 
-        # ── Colour based on confidence ───────────────────────────────────────
+        # Colour based on confidence
         if not above_threshold:
-            r, g, b = 0.6, 0.6, 0.6  # grey
+            r, g, b = 0.6, 0.6, 0.6
             label = f"({confidence:.0%})"
         elif confidence >= 0.7:
-            r, g, b = 0.15, 0.85, 0.25  # green
+            r, g, b = 0.15, 0.85, 0.25
             label = action_name.replace("_", " ").title()
         elif confidence >= 0.4:
-            r, g, b = 1.0, 0.85, 0.0  # yellow
+            r, g, b = 1.0, 0.85, 0.0
             label = action_name.replace("_", " ").title()
         else:
-            r, g, b = 1.0, 0.3, 0.2  # red
+            r, g, b = 1.0, 0.3, 0.2
             label = action_name.replace("_", " ").title()
 
         display_text = f"{label}  {confidence:.0%}"
 
+        # Person index for marker ID offset
+        try:
+            pidx = int(person_id.split("_")[-1])
+        except (ValueError, IndexError):
+            pidx = 0
+        id_base = pidx * 10
+
+        x0 = float(pt_min[0] - margin / 2)
+        y0 = float(pt_min[1] - margin / 2)
+        z0 = float(pt_min[2] - margin / 2)
+        x1 = float(pt_max[0] + margin / 2)
+        y1 = float(pt_max[1] + margin / 2)
+        z1 = float(pt_max[2] + margin / 2)
+
+        from geometry_msgs.msg import Point
+
         markers: list = []
 
-        # ── 1. Wireframe bounding box (LINE_LIST) ────────────────────────────
+        # 1. Wireframe bounding box
         bbox = Marker()
         bbox.header.stamp = now
         bbox.header.frame_id = frame_id
         bbox.ns = "action_recognition"
-        bbox.id = 0
+        bbox.id = id_base
         bbox.type = Marker.LINE_LIST
         bbox.action = Marker.ADD
         bbox.pose.orientation.w = 1.0
-        bbox.scale.x = 0.005  # line width in metres
+        bbox.scale.x = 0.005
         bbox.color.r = r
         bbox.color.g = g
         bbox.color.b = b
         bbox.color.a = 0.9
         bbox.lifetime.sec = 2
 
-        # 12 edges of an axis-aligned box
-        x0, y0, z0 = float(pt_min[0] - margin / 2), float(pt_min[1] - margin / 2), float(pt_min[2] - margin / 2)
-        x1, y1, z1 = float(pt_max[0] + margin / 2), float(pt_max[1] + margin / 2), float(pt_max[2] + margin / 2)
-
-        from geometry_msgs.msg import Point
-
         corners = [
-            Point(x=x0, y=y0, z=z0),  # 0: min corner
-            Point(x=x1, y=y0, z=z0),  # 1
-            Point(x=x1, y=y1, z=z0),  # 2
-            Point(x=x0, y=y1, z=z0),  # 3
-            Point(x=x0, y=y0, z=z1),  # 4: max-Z face
-            Point(x=x1, y=y0, z=z1),  # 5
-            Point(x=x1, y=y1, z=z1),  # 6
-            Point(x=x0, y=y1, z=z1),  # 7
+            Point(x=x0, y=y0, z=z0),
+            Point(x=x1, y=y0, z=z0),
+            Point(x=x1, y=y1, z=z0),
+            Point(x=x0, y=y1, z=z0),
+            Point(x=x0, y=y0, z=z1),
+            Point(x=x1, y=y0, z=z1),
+            Point(x=x1, y=y1, z=z1),
+            Point(x=x0, y=y1, z=z1),
         ]
-        # Edge pairs (bottom, top, verticals)
         edges = [
             (0, 1),
             (1, 2),
             (2, 3),
-            (3, 0),  # bottom face
+            (3, 0),
             (4, 5),
             (5, 6),
             (6, 7),
-            (7, 4),  # top face
+            (7, 4),
             (0, 4),
             (1, 5),
             (2, 6),
-            (3, 7),  # vertical edges
+            (3, 7),
         ]
-        for a, b_idx in edges:
-            bbox.points.append(corners[a])
+        for a_idx, b_idx in edges:
+            bbox.points.append(corners[a_idx])
             bbox.points.append(corners[b_idx])
         markers.append(bbox)
 
-        # ── 2. Label bar on top of box (CUBE) ────────────────────────────────
+        # 2. Label bar on front face
         bar_height = 0.04
+        bar_depth = 0.01
         bar = Marker()
         bar.header.stamp = now
         bar.header.frame_id = frame_id
         bar.ns = "action_recognition"
-        bar.id = 1
+        bar.id = id_base + 1
         bar.type = Marker.CUBE
         bar.action = Marker.ADD
         bar.pose.position.x = float(centre[0])
-        bar.pose.position.y = float(centre[1])
-        bar.pose.position.z = float(z1 + bar_height / 2)
+        bar.pose.position.y = float(y0 - bar_height / 2)
+        bar.pose.position.z = float(z0 - bar_depth / 2)
         bar.pose.orientation.w = 1.0
-        bar.scale.x = float(extent[0])  # match box width
-        bar.scale.y = float(extent[1])  # match box depth
-        bar.scale.z = bar_height
+        bar.scale.x = float(extent[0])
+        bar.scale.y = bar_height
+        bar.scale.z = bar_depth
         bar.color.r = r
         bar.color.g = g
         bar.color.b = b
@@ -545,19 +660,19 @@ class ActionRecognitionNode(Node):  # type: ignore[misc]
         bar.lifetime.sec = 2
         markers.append(bar)
 
-        # ── 3. Action text on top of bar (TEXT_VIEW_FACING) ──────────────────
+        # 3. Action text on front face
         txt = Marker()
         txt.header.stamp = now
         txt.header.frame_id = frame_id
         txt.ns = "action_recognition"
-        txt.id = 2
+        txt.id = id_base + 2
         txt.type = Marker.TEXT_VIEW_FACING
         txt.action = Marker.ADD
         txt.pose.position.x = float(centre[0])
-        txt.pose.position.y = float(centre[1])
-        txt.pose.position.z = float(z1 + bar_height + 0.01)
+        txt.pose.position.y = float(y0 - bar_height - 0.01)
+        txt.pose.position.z = float(z0)
         txt.pose.orientation.w = 1.0
-        txt.scale.z = 0.04  # text height
+        txt.scale.z = 0.04
         txt.color.r = 1.0
         txt.color.g = 1.0
         txt.color.b = 1.0
@@ -566,9 +681,7 @@ class ActionRecognitionNode(Node):  # type: ignore[misc]
         txt.lifetime.sec = 2
         markers.append(txt)
 
-        ma = MarkerArray()
-        ma.markers = markers
-        self._pub_marker.publish(ma)
+        return markers
 
 
 # ─────────────────────────────────────────────────────────────────────────────
