@@ -112,15 +112,21 @@ def generate_launch_description() -> LaunchDescription:
             #     ],
             # ),
             # ── Person detection + inference pipeline ────────────────────
-            # Uncomment to enable person-gated action recognition:
+            # Uncomment to enable person-gated action recognition.
+            # person_detector runs YOLOv8 on x86_64 (RGB + depth → 3D bbox).
+            # inference_node runs UST-SSM (can run on Xavier or x86_64).
             # Node(
             #     package="action_recognition",
             #     executable="person_detector",
             #     name="person_detector",
             #     output="screen",
             #     arguments=[
-            #         "--pointcloud_topic", "/camera/depth/color/points",
+            #         "--rgb_topic", "/camera/color/image_raw/viz",
+            #         "--depth_topic", "/camera/depth/image_rect_raw/viz",
             #         "--detection_rate", "5.0",
+            #         "--yolo_model", "yolov8n.pt",
+            #         "--yolo_confidence", "0.5",
+            #         "--yolo_device", "cpu",
             #     ],
             # ),
             # Node(
