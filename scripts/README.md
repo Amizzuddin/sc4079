@@ -132,18 +132,32 @@ All outputs are saved to `--output_dir` (default `./checkpoints`):
 
 ## 5. Run Inference
 
-After training, use the inference node to run the model on a live (or recorded) depth stream.
+After training, use the inference node to run the model on a live (or recorded) point cloud stream.
 
-### Standalone
+The node supports two input modes:
+- **`pointcloud`** (default) — subscribes to `sensor_msgs/PointCloud2`
+- **`depth`** — subscribes to `sensor_msgs/Image` (16UC1 depth) and back-projects to point clouds
+
+### Point cloud input (default)
 
 ```bash
 ros2 run action_recognition inference_node \
     --ros-args \
     -p checkpoint_path:=./checkpoints/best.pth \
-    -p depth_topic:=/camera/depth/image_rect_raw/viz \
+    -p pointcloud_topic:=/camera/depth/color/points \
     -p confidence_threshold:=0.3 \
     -p inference_rate:=2.0 \
     -p device:=cuda
+```
+
+### Depth image input (fallback)
+
+```bash
+ros2 run action_recognition inference_node \
+    --ros-args \
+    -p checkpoint_path:=./checkpoints/best.pth \
+    -p input_mode:=depth \
+    -p depth_topic:=/camera/depth/image_rect_raw/viz
 ```
 
 ### With a recorded bag (offline testing)
@@ -172,7 +186,9 @@ ros2 run action_recognition inference_node \
 | Parameter | Default | Description |
 |-----------|---------|-------------|
 | `checkpoint_path` | *(required)* | Path to a trained `.pth` checkpoint |
-| `depth_topic` | `/camera/depth/image_rect_raw/viz` | Decompressed depth image topic (16UC1) |
+| `input_mode` | `pointcloud` | `pointcloud` (PointCloud2) or `depth` (Image 16UC1) |
+| `pointcloud_topic` | `/camera/depth/color/points` | PointCloud2 topic (pointcloud mode) |
+| `depth_topic` | `/camera/depth/image_rect_raw/viz` | Depth image topic (depth mode) |
 | `confidence_threshold` | `0.3` | Minimum confidence to publish a result |
 | `inference_rate` | `2.0` | Maximum inferences per second |
 | `device` | `cuda` | `cuda` or `cpu` (auto-falls back to CPU) |
