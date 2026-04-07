@@ -281,6 +281,8 @@ class ActionRecognitionNode(Node):  # type: ignore[misc]
 
         # ── Sliding window buffer (stores (N, 3) point clouds) ───────────────
         self._frame_buffer: deque[np.ndarray] = deque(maxlen=self._T)
+        # Keep latest raw (un-normalised) points for bounding-box visualisation
+        self._latest_raw_pts: Optional[np.ndarray] = None
 
         # ── Publishers ───────────────────────────────────────────────────────
         self._pub_result = self.create_publisher(String, "/action_recognition/result", 10)
@@ -321,6 +323,7 @@ class ActionRecognitionNode(Node):  # type: ignore[misc]
         try:
             xyz = pointcloud2_to_xyz(msg)  # (M, 3) float32
             pts = _sample_or_pad(xyz, self._N)  # (N, 3)
+            self._latest_raw_pts = pts.copy()  # store before normalisation
             pts = normalize_pointcloud(pts)  # (N, 3)
         except Exception as e:
             self.get_logger().warn(f"PointCloud2 parse error: {e}", throttle_duration_sec=5.0)
@@ -352,6 +355,7 @@ class ActionRecognitionNode(Node):  # type: ignore[misc]
 
         try:
             pts = depth_image_to_pointcloud(depth, self._intrinsics, self._N)
+            self._latest_raw_pts = pts.copy()  # store before normalisation
             pts = normalize_pointcloud(pts)
         except Exception as e:
             self.get_logger().warn(f"Depth→pointcloud error: {e}", throttle_duration_sec=5.0)
@@ -403,8 +407,6 @@ class ActionRecognitionNode(Node):  # type: ignore[misc]
             result_msg.data = f"{pred_name} ({pred_conf:.2f})"
             self._pub_result.publish(result_msg)
 
-            self.get_logger().info(f"Prediction: {pred_name} (confidence={pred_conf:.3f})")
-
         # Always publish top-K scores for debugging
         top_k = min(5, len(probs))
         top_indices = probs.argsort()[::-1][:top_k]
@@ -420,20 +422,39 @@ class ActionRecognitionNode(Node):  # type: ignore[misc]
 
     # ── RViz marker publishing ───────────────────────────────────────────────
 
-    def _publish_marker(self, action_name: str, confidence: float, above_threshold: bool) -> None:
+    def _publish_marker(
+        self,
+        action_name: str,
+        confidence: float,
+        above_threshold: bool,
+    ) -> None:
         """
-        Publish a MarkerArray with a background panel and text label to RViz.
+        Publish an AlphaAction-style 3D bounding box with an action label.
 
-        The marker is placed at a fixed position in front of the camera so it
-        acts as a heads-up display.  Colour reflects confidence:
-          green  (≥0.7), yellow (≥0.4), red (<0.4 or below threshold).
+        The bounding box wraps around the latest raw point cloud.
+        A coloured label bar sits on top of the box showing the predicted
+        action class and confidence.  Colour reflects confidence:
+          green (>=0.7), yellow (>=0.4), red (<0.4), grey (below threshold).
         """
+        raw = self._latest_raw_pts
+        if raw is None or raw.shape[0] == 0:
+            return
+
         now = self.get_clock().now().to_msg()
         frame_id = "camera_link"
 
+        # ── Compute axis-aligned bounding box ────────────────────────────────
+        pt_min = raw.min(axis=0)  # (3,)
+        pt_max = raw.max(axis=0)  # (3,)
+        centre = (pt_min + pt_max) / 2.0
+        extent = pt_max - pt_min  # width/height/depth of box
+        # Add a small margin so the box doesn't clip the outermost points
+        margin = 0.02
+        extent = extent + margin
+
         # ── Colour based on confidence ───────────────────────────────────────
         if not above_threshold:
-            r, g, b = 0.6, 0.6, 0.6  # grey when below threshold
+            r, g, b = 0.6, 0.6, 0.6  # grey
             label = f"({confidence:.0%})"
         elif confidence >= 0.7:
             r, g, b = 0.15, 0.85, 0.25  # green
@@ -445,74 +466,108 @@ class ActionRecognitionNode(Node):  # type: ignore[misc]
             r, g, b = 1.0, 0.3, 0.2  # red
             label = action_name.replace("_", " ").title()
 
-        display_text = f"{label}\n{confidence:.0%}"
+        display_text = f"{label}  {confidence:.0%}"
 
-        # ── Background panel (CUBE) ──────────────────────────────────────────
-        bg = Marker()
-        bg.header.stamp = now
-        bg.header.frame_id = frame_id
-        bg.ns = "action_recognition"
-        bg.id = 0
-        bg.type = Marker.CUBE
-        bg.action = Marker.ADD
-        # Position: slightly in front of camera, top-right area
-        bg.pose.position.x = 0.0
-        bg.pose.position.y = -0.35
-        bg.pose.position.z = 0.45
-        bg.pose.orientation.w = 1.0
-        bg.scale.x = 0.01  # thin panel
-        bg.scale.y = 0.45  # width
-        bg.scale.z = 0.15  # height
-        bg.color.r = 0.1
-        bg.color.g = 0.1
-        bg.color.b = 0.1
-        bg.color.a = 0.75
-        bg.lifetime.sec = 2  # auto-expire if node stops
+        markers: list = []
 
-        # ── Text label (TEXT_VIEW_FACING) ────────────────────────────────────
-        txt = Marker()
-        txt.header.stamp = now
-        txt.header.frame_id = frame_id
-        txt.ns = "action_recognition"
-        txt.id = 1
-        txt.type = Marker.TEXT_VIEW_FACING
-        txt.action = Marker.ADD
-        txt.pose.position.x = 0.0
-        txt.pose.position.y = -0.35
-        txt.pose.position.z = 0.45
-        txt.pose.orientation.w = 1.0
-        txt.scale.z = 0.06  # text height in metres
-        txt.color.r = r
-        txt.color.g = g
-        txt.color.b = b
-        txt.color.a = 1.0
-        txt.text = display_text
-        txt.lifetime.sec = 2
+        # ── 1. Wireframe bounding box (LINE_LIST) ────────────────────────────
+        bbox = Marker()
+        bbox.header.stamp = now
+        bbox.header.frame_id = frame_id
+        bbox.ns = "action_recognition"
+        bbox.id = 0
+        bbox.type = Marker.LINE_LIST
+        bbox.action = Marker.ADD
+        bbox.pose.orientation.w = 1.0
+        bbox.scale.x = 0.005  # line width in metres
+        bbox.color.r = r
+        bbox.color.g = g
+        bbox.color.b = b
+        bbox.color.a = 0.9
+        bbox.lifetime.sec = 2
 
-        # ── Confidence bar (CUBE, horizontal) ────────────────────────────────
+        # 12 edges of an axis-aligned box
+        x0, y0, z0 = float(pt_min[0] - margin / 2), float(pt_min[1] - margin / 2), float(pt_min[2] - margin / 2)
+        x1, y1, z1 = float(pt_max[0] + margin / 2), float(pt_max[1] + margin / 2), float(pt_max[2] + margin / 2)
+
+        from geometry_msgs.msg import Point
+
+        corners = [
+            Point(x=x0, y=y0, z=z0),  # 0: min corner
+            Point(x=x1, y=y0, z=z0),  # 1
+            Point(x=x1, y=y1, z=z0),  # 2
+            Point(x=x0, y=y1, z=z0),  # 3
+            Point(x=x0, y=y0, z=z1),  # 4: max-Z face
+            Point(x=x1, y=y0, z=z1),  # 5
+            Point(x=x1, y=y1, z=z1),  # 6
+            Point(x=x0, y=y1, z=z1),  # 7
+        ]
+        # Edge pairs (bottom, top, verticals)
+        edges = [
+            (0, 1),
+            (1, 2),
+            (2, 3),
+            (3, 0),  # bottom face
+            (4, 5),
+            (5, 6),
+            (6, 7),
+            (7, 4),  # top face
+            (0, 4),
+            (1, 5),
+            (2, 6),
+            (3, 7),  # vertical edges
+        ]
+        for a, b_idx in edges:
+            bbox.points.append(corners[a])
+            bbox.points.append(corners[b_idx])
+        markers.append(bbox)
+
+        # ── 2. Label bar on top of box (CUBE) ────────────────────────────────
+        bar_height = 0.04
         bar = Marker()
         bar.header.stamp = now
         bar.header.frame_id = frame_id
         bar.ns = "action_recognition"
-        bar.id = 2
+        bar.id = 1
         bar.type = Marker.CUBE
         bar.action = Marker.ADD
-        bar_width = 0.40 * confidence  # proportional to confidence
-        bar.pose.position.x = 0.0
-        bar.pose.position.y = -0.35 - (0.40 - bar_width) / 2.0 * 0  # centred
-        bar.pose.position.z = 0.36
+        bar.pose.position.x = float(centre[0])
+        bar.pose.position.y = float(centre[1])
+        bar.pose.position.z = float(z1 + bar_height / 2)
         bar.pose.orientation.w = 1.0
-        bar.scale.x = 0.008
-        bar.scale.y = bar_width
-        bar.scale.z = 0.015
+        bar.scale.x = float(extent[0])  # match box width
+        bar.scale.y = float(extent[1])  # match box depth
+        bar.scale.z = bar_height
         bar.color.r = r
         bar.color.g = g
         bar.color.b = b
-        bar.color.a = 0.9
+        bar.color.a = 0.85
         bar.lifetime.sec = 2
+        markers.append(bar)
+
+        # ── 3. Action text on top of bar (TEXT_VIEW_FACING) ──────────────────
+        txt = Marker()
+        txt.header.stamp = now
+        txt.header.frame_id = frame_id
+        txt.ns = "action_recognition"
+        txt.id = 2
+        txt.type = Marker.TEXT_VIEW_FACING
+        txt.action = Marker.ADD
+        txt.pose.position.x = float(centre[0])
+        txt.pose.position.y = float(centre[1])
+        txt.pose.position.z = float(z1 + bar_height + 0.01)
+        txt.pose.orientation.w = 1.0
+        txt.scale.z = 0.04  # text height
+        txt.color.r = 1.0
+        txt.color.g = 1.0
+        txt.color.b = 1.0
+        txt.color.a = 1.0
+        txt.text = display_text
+        txt.lifetime.sec = 2
+        markers.append(txt)
 
         ma = MarkerArray()
-        ma.markers = [bg, txt, bar]
+        ma.markers = markers
         self._pub_marker.publish(ma)
 
 
