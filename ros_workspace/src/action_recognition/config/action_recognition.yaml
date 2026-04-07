@@ -1,0 +1,31 @@
+# ═══════════════════════════════════════════════════════════════════════════════
+# UST-SSM Action Recognition — Training Configuration
+# ═══════════════════════════════════════════════════════════════════════════════
+#
+# This config is loaded by model_training.py (--config flag).
+# CLI flags --epochs, --batch_size override values here.
+#
+# Dataset profiles:
+#   MSR-Action3D (20 classes) : num_classes auto-detected from data
+#   Custom depth-PNG dataset  : num_classes auto-detected from data
+# ═══════════════════════════════════════════════════════════════════════════════
+
+# ── Data ──────────────────────────────────────────────────────────────────────
+T: 8                  # number of frames sampled per sequence
+N: 512                # number of points per frame (after FPS)
+val_ratio: 0.15       # fraction of data reserved for validation
+val_every: 5          # validate every N epochs
+
+# ── Model (UST-SSM) ──────────────────────────────────────────────────────────
+# num_classes is resolved automatically from the dataset at runtime.
+d_model: 128          # token embedding dimension
+n_layers: 4           # number of Mamba SSM layers
+d_state: 16           # Mamba SSM state size
+sa_radii: [0.1, 0.2] # PointNet++ set-abstraction ball-query radii
+sa_n_samples: [16, 16] # neighbours per SA layer
+
+# ── Optimiser ─────────────────────────────────────────────────────────────────
+lr: 0.001             # initial learning rate (AdamW)
+weight_decay: 0.0001  # L2 regularisation
+epochs: 50            # total training epochs
+batch_size: 16        # batch size (override with --batch_size for Xavier → 4)

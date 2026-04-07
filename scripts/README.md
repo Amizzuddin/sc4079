@@ -1,0 +1,188 @@
+# Training on MSR-Action3D
+
+Step-by-step guide for training the UST-SSM action recognition model using the MSR-Action3D dataset.
+
+---
+
+## 1. Preprocess the Raw Dataset
+
+The MSR-Action3D download provides `.bin` depth files. The `DepthPNGDataset` expects 16-bit PNG images in this layout:
+
+```
+data_dir/
+  action_01/
+    a01_s01_e01/
+      frame_000.png
+      frame_001.png
+    a01_s01_e02/
+      ...
+  action_02/
+    ...
+  label_map.json
+```
+
+Run the preprocessing script:
+
+```bash
+python scripts/preprocess_msr_action3d.py \
+    --input_dir /path/to/your/MSR-Action3D/Depth \
+    --output_dir /path/to/msr_action3d_png \
+    --num_cpu 8
+```
+
+This reads each `.bin` file, saves each frame as a 16-bit PNG, and auto-generates the `label_map.json` (20 action classes).
+
+---
+
+## 2. Build the ROS2 Workspace
+
+If not already done:
+
+```bash
+bash ./colcon_build.sh
+source ros_workspace/install/setup.bash
+```
+
+---
+
+## 3. Train the Model
+
+The package registers `model_training` as a console script. There are three ways to launch training:
+
+### Option A — Wrapper script (auto-detects hardware)
+
+```bash
+bash scripts/train_model.sh png /path/to/msr_action3d_png
+```
+
+On `aarch64` (AGX Xavier) this automatically sets `--batch_size 4 --num_workers 2`.
+On `x86_64` it uses `--batch_size 16 --num_workers 8`.
+
+### Option B — ROS2 entry point
+
+```bash
+ros2 run action_recognition model_training \
+    --config scripts/configs/action_recognition.yaml \
+    --data_source png \
+    --data_path /path/to/msr_action3d_png \
+    --output_dir ./checkpoints \
+    --batch_size 16 \
+    --epochs 50
+```
+
+### Option C — Direct Python
+
+```bash
+python -m action_recognition.model_training \
+    --config scripts/configs/action_recognition.yaml \
+    --data_source png \
+    --data_path /path/to/msr_action3d_png \
+    --output_dir ./checkpoints
+```
+
+---
+
+## 4. Resume from a Checkpoint
+
+Append `--resume` to any of the commands above:
+
+```bash
+bash scripts/train_model.sh png /path/to/msr_action3d_png \
+    --resume ./checkpoints/epoch_010.pth
+```
+
+---
+
+## Configuration
+
+All training hyperparameters live in `scripts/configs/action_recognition.yaml`.
+CLI flags `--epochs` and `--batch_size` override the YAML values.
+
+| Key | Default | Description |
+|-----|---------|-------------|
+| `T` | 8 | Frames sampled per sequence |
+| `N` | 512 | Points per frame |
+| `d_model` | 128 | Token embedding dimension |
+| `n_layers` | 4 | Number of Mamba SSM layers |
+| `d_state` | 16 | Mamba SSM state size |
+| `batch_size` | 16 | Batch size (use 4 on Xavier) |
+| `epochs` | 50 | Total training epochs |
+| `lr` | 0.001 | Initial learning rate (AdamW) |
+| `weight_decay` | 0.0001 | L2 regularisation |
+| `val_ratio` | 0.15 | Fraction of data for validation |
+| `val_every` | 5 | Validate every N epochs |
+
+`num_classes` is **auto-detected** from the dataset folder structure at runtime — no need to set it manually.
+
+---
+
+## Outputs
+
+All outputs are saved to `--output_dir` (default `./checkpoints`):
+
+| File | Description |
+|------|-------------|
+| `epoch_NNN.pth` | Checkpoint saved every `val_every` epochs |
+| `best.pth` | Best model by validation accuracy |
+| `config_resolved.yaml` | Full config used (with `num_classes` resolved) |
+| `class_names.json` | Ordered list of class names |
+| `tensorboard/` | TensorBoard logs (`tensorboard --logdir ./checkpoints/tensorboard`) |
+
+---
+
+## 5. Run Inference
+
+After training, use the inference node to run the model on a live (or recorded) depth stream.
+
+### Standalone
+
+```bash
+ros2 run action_recognition inference_node \
+    --ros-args \
+    -p checkpoint_path:=./checkpoints/best.pth \
+    -p depth_topic:=/camera/depth/image_rect_raw/viz \
+    -p confidence_threshold:=0.3 \
+    -p inference_rate:=2.0 \
+    -p device:=cuda
+```
+
+### With a recorded bag (offline testing)
+
+In one terminal play the bag:
+```bash
+ros2 bag play /path/to/recorded_bag
+```
+
+In another terminal launch the image handling pipeline + inference:
+```bash
+ros2 launch action_recognition image_handling.launch.py &
+ros2 run action_recognition inference_node \
+    --ros-args -p checkpoint_path:=./checkpoints/best.pth
+```
+
+### Published topics
+
+| Topic | Type | Description |
+|-------|------|-------------|
+| `/action_recognition/result` | `std_msgs/String` | Predicted class name with confidence, e.g. `"forward_kick (0.87)"` |
+| `/action_recognition/scores` | `std_msgs/String` | JSON with top-5 class scores for debugging |
+
+### Inference parameters
+
+| Parameter | Default | Description |
+|-----------|---------|-------------|
+| `checkpoint_path` | *(required)* | Path to a trained `.pth` checkpoint |
+| `depth_topic` | `/camera/depth/image_rect_raw/viz` | Decompressed depth image topic (16UC1) |
+| `confidence_threshold` | `0.3` | Minimum confidence to publish a result |
+| `inference_rate` | `2.0` | Maximum inferences per second |
+| `device` | `cuda` | `cuda` or `cpu` (auto-falls back to CPU) |
+
+### Monitor results
+
+```bash
+# Watch predictions
+ros2 topic echo /action_recognition/result
+
+# Watch detailed scores
+ros2 topic echo /action_recognition/scores
+```

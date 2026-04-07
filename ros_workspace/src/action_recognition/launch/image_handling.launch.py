@@ -94,5 +94,22 @@ def generate_launch_description() -> LaunchDescription:
                     }
                 ],
             ),
+            # Action recognition inference (requires checkpoint_path)
+            # Uncomment and set checkpoint_path to enable live inference:
+            # Node(
+            #     package="action_recognition",
+            #     executable="inference_node",
+            #     name="action_recognition_inference",
+            #     output="screen",
+            #     parameters=[
+            #         {
+            #             "checkpoint_path": "./checkpoints/best.pth",
+            #             "depth_topic": "/camera/depth/image_rect_raw/viz",
+            #             "confidence_threshold": 0.3,
+            #             "inference_rate": 2.0,
+            #             "device": "cuda",
+            #         }
+            #     ],
+            # ),
         ]
     )
