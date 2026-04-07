@@ -1,3 +1,3 @@
-from .depth_dataset import DepthPNGDataset, RosbagDataset
+from .depth_dataset import DepthPNGDataset, NTU60NpzDataset, RosbagDataset
 
-__all__ = ["DepthPNGDataset", "RosbagDataset"]
+__all__ = ["DepthPNGDataset", "NTU60NpzDataset", "RosbagDataset"]

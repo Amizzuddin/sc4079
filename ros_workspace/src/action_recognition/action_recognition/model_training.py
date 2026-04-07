@@ -48,7 +48,7 @@ import numpy as np
 import torch
 import torch.nn as nn
 import yaml
-from action_recognition.datasets import DepthPNGDataset, RosbagDataset
+from action_recognition.datasets import DepthPNGDataset, NTU60NpzDataset, RosbagDataset
 from action_recognition.models import build_model
 from torch.utils.data import DataLoader
 from torch.utils.tensorboard import SummaryWriter
@@ -72,9 +72,10 @@ def parse_args() -> argparse.Namespace:
     p = argparse.ArgumentParser(description="Train UST-SSM action recognition")
 
     p.add_argument("--config", required=True, help="Path to YAML config")
-    p.add_argument("--data_source", default="png", choices=["png", "rosbag"], help="Data source type")
-    p.add_argument("--data_path", default="", help="Root directory for DepthPNGDataset")
+    p.add_argument("--data_source", default="png", choices=["png", "rosbag", "ntu60"], help="Data source type")
+    p.add_argument("--data_path", default="", help="Root directory for DepthPNGDataset or NTU60NpzDataset")
     p.add_argument("--rosbag_meta", default="", help="metadata.json path for RosbagDataset")
+    p.add_argument("--ntu_meta", default="", help="NTU60 meta list file (e.g. ntu60.list)")
     p.add_argument(
         "--depth_topic", default="/camera/depth/image_rect_raw", help="ROS2 depth topic (rosbag source only)"
     )
@@ -85,7 +86,20 @@ def parse_args() -> argparse.Namespace:
         help="Path to classes YAML (e.g. dataset/config/msr_action3d_classes.yaml)",
     )
     p.add_argument("--output_dir", default="./checkpoints", help="Directory to save checkpoints and logs")
-    p.add_argument("--resume", default="", help="Path to checkpoint to resume from")
+    p.add_argument("--resume", default="", help="Path to checkpoint to resume from (same num_classes)")
+    p.add_argument(
+        "--finetune",
+        default="",
+        help="Path to pre-trained checkpoint for transfer learning. "
+        "Loads backbone weights, replaces classification head for new num_classes.",
+    )
+    p.add_argument(
+        "--freeze_backbone",
+        type=int,
+        default=0,
+        help="Freeze backbone (non-head) layers for this many initial epochs. "
+        "0 = no freezing (end-to-end from start). Recommended: 5-10 for transfer learning.",
+    )
     p.add_argument("--epochs", type=int, default=None, help="Override number of epochs from config")
     p.add_argument("--batch_size", type=int, default=None, help="Override batch size from config")
     p.add_argument("--num_workers", type=int, default=4)
@@ -111,7 +125,7 @@ def set_seed(seed: int) -> None:
 
 def build_datasets(
     args: argparse.Namespace, cfg: dict
-) -> Tuple[DepthPNGDataset | RosbagDataset, DepthPNGDataset | RosbagDataset]:
+) -> Tuple[DepthPNGDataset | RosbagDataset | NTU60NpzDataset, DepthPNGDataset | RosbagDataset | NTU60NpzDataset]:
     """Return (train_dataset, val_dataset)."""
     common = {
         "T": cfg["T"],
@@ -124,6 +138,18 @@ def build_datasets(
             raise ValueError("--data_path required for png data source")
         train_ds = DepthPNGDataset(args.data_path, split="train", augment=True, **common)
         val_ds = DepthPNGDataset(args.data_path, split="val", augment=False, **common)
+    elif args.data_source == "ntu60":
+        if not args.data_path:
+            raise ValueError("--data_path required for ntu60 data source")
+        if not args.ntu_meta:
+            raise ValueError("--ntu_meta required for ntu60 data source")
+        ntu_common = {
+            "T": cfg["T"],
+            "num_points": cfg["N"],
+            "step": cfg.get("clip_step", 2),
+        }
+        train_ds = NTU60NpzDataset(args.data_path, args.ntu_meta, split="train", augment=True, **ntu_common)
+        val_ds = NTU60NpzDataset(args.data_path, args.ntu_meta, split="val", augment=False, **ntu_common)
     else:
         if not args.rosbag_meta:
             raise ValueError("--rosbag_meta required for rosbag data source")
@@ -295,6 +321,29 @@ def main() -> None:
 
     # Model
     model = build_model(cfg).to(device)
+
+    # ── Fine-tune: load pre-trained backbone, replace head ────────────────────
+    if args.finetune:
+        log.info(f"Fine-tuning from pre-trained checkpoint: {args.finetune}")
+        ckpt = torch.load(args.finetune, map_location="cpu")
+        pretrained_state = ckpt["model_state_dict"]
+        src_cfg = ckpt.get("config", {})
+        src_classes = src_cfg.get("num_classes", -1)
+        log.info(f"Pre-trained model: {src_classes} classes → new model: {cfg['num_classes']} classes")
+
+        # Load all weights that match in shape, skip head if class count differs
+        model_state = model.state_dict()
+        loaded, skipped = 0, 0
+        for k, v in pretrained_state.items():
+            if k in model_state and v.shape == model_state[k].shape:
+                model_state[k] = v
+                loaded += 1
+            else:
+                skipped += 1
+                log.info(f"  skip (shape mismatch): {k}")
+        model.load_state_dict(model_state)
+        log.info(f"  Loaded {loaded} params, skipped {skipped} (head replaced for new classes)")
+
     n_params = sum(p.numel() for p in model.parameters() if p.requires_grad)
     log.info(f"Model parameters: {n_params:,}")
 
@@ -320,6 +369,25 @@ def main() -> None:
 
     # Training loop
     for epoch in range(start_epoch, epochs + 1):
+        # ── Backbone freeze/unfreeze for transfer learning ────────────────────
+        if args.finetune and args.freeze_backbone > 0:
+            if epoch == start_epoch and epoch <= args.freeze_backbone:
+                # Freeze everything except the classification head
+                for name, param in model.named_parameters():
+                    if "head" not in name:
+                        param.requires_grad = False
+                n_trainable = sum(p.numel() for p in model.parameters() if p.requires_grad)
+                log.info(
+                    f"Backbone FROZEN for epochs 1–{args.freeze_backbone} "
+                    f"({n_trainable:,} trainable params — head only)"
+                )
+            elif epoch == args.freeze_backbone + 1:
+                # Unfreeze all parameters
+                for param in model.parameters():
+                    param.requires_grad = True
+                n_trainable = sum(p.numel() for p in model.parameters() if p.requires_grad)
+                log.info(f"Backbone UNFROZEN — {n_trainable:,} trainable params (end-to-end)")
+
         log.info(f"─── Epoch {epoch}/{epochs}  lr={scheduler.get_last_lr()[0]:.6f} ───")
         train_one_epoch(model, train_loader, optimizer, criterion, device, epoch, writer)
 

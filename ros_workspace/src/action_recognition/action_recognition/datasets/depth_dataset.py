@@ -3,11 +3,12 @@ datasets/depth_dataset.py
 ==========================
 Dataset classes for training the UST-SSM model.
 
-Two data sources are supported:
+Three data sources are supported:
   1. DepthPNGDataset  — folders of depth .png sequences (standard offline use)
   2. RosbagDataset    — extracts depth images from ROS2 bag files
+  3. NTU60NpzDataset  — NTU RGB+D 60 preprocessed .npz point clouds
 
-Both return (point_cloud_video, label) tensors compatible with the
+All return (point_cloud_video, label) tensors compatible with the
 USTSSM model.
 
 Xavier constraints
@@ -351,3 +352,178 @@ class RosbagDataset(Dataset):
     @property
     def num_classes(self) -> int:
         return len(self.class_names)
+
+
+# ─────────────────────────────────────────────────────────────────────────────
+# 3. NTU RGB+D 60 NPZ Dataset
+# ─────────────────────────────────────────────────────────────────────────────
+
+# NTU RGB+D 60 cross-subject training subjects (standard protocol)
+_NTU60_CROSS_SUBJECT_TRAIN = {1, 2, 4, 5, 8, 9, 13, 14, 15, 16, 17, 18, 19, 25, 27, 28, 31, 34, 35, 38}
+
+
+def _clip_normalize(clip: np.ndarray, epsilon: float = 1e-6) -> np.ndarray:
+    """Centroid-normalise a point cloud clip (T, N, 3) → zero-centred, unit-scale."""
+    flat = clip.reshape(-1, 3)
+    centroid = flat.mean(axis=0)
+    flat = flat - centroid
+    max_dist = float(np.sqrt((flat**2).sum(axis=1)).max())
+    if max_dist < epsilon:
+        max_dist = epsilon
+    return (clip - centroid) / max_dist
+
+
+class NTU60NpzDataset(Dataset):
+    """
+    Dataset for NTU RGB+D 60 preprocessed point clouds (.npz format).
+
+    Expected layout (same as UST-SSM reference):
+    ::
+
+        data_path/
+          S001C001P001R001A001.npz   (key='data', shape=(num_frames, N, 3))
+          S001C001P001R001A002.npz
+          ...
+
+        meta_file  (text file, one line per sample):
+          S001C001P001R001A001 120
+          S001C001P001R001A002 95
+          ...
+
+    Uses the **cross-subject** evaluation protocol (20 training subjects).
+    No skeleton data is required — only point clouds.
+
+    Parameters
+    ----------
+    data_path       : str — root directory containing .npz point cloud files
+    meta_file       : str — text file listing (filename, num_frames) per line
+    T               : int — frames per clip (frames_per_clip)
+    num_points      : int — points per frame (sub-sampled/padded to this)
+    step            : int — step between frames when sampling a clip
+    split           : 'train' | 'val'
+    augment         : bool — random scaling for training
+    val_ratio       : float — ignored (split follows cross-subject protocol)
+    """
+
+    def __init__(
+        self,
+        data_path: str,
+        meta_file: str,
+        T: int = 24,
+        num_points: int = 2048,
+        step: int = 2,
+        split: str = "train",
+        augment: bool = False,
+        val_ratio: float = 0.0,  # unused — cross-subject split
+    ) -> None:
+        super().__init__()
+        self.data_path = Path(data_path)
+        self.T = T
+        self.N = num_points
+        self.step = step
+        self.split = split
+        self.augment = augment
+        self.is_train = split == "train"
+
+        self.videos: list[np.ndarray] = []
+        self.labels: list[int] = []
+        self.index_map: list[tuple[int, int]] = []
+
+        index = 0
+        with open(meta_file, "r") as f:
+            for line in f:
+                parts = line.strip().split()
+                if len(parts) < 2:
+                    continue
+                name = parts[0]
+                nframes = int(parts[1])
+
+                # Parse subject ID from filename: SsssC...
+                subject = int(name[1:4])
+                in_train = subject in _NTU60_CROSS_SUBJECT_TRAIN
+
+                if (self.is_train and not in_train) or (not self.is_train and in_train):
+                    continue
+
+                # Parse action label (1-indexed → 0-indexed)
+                label = int(name[-3:]) - 1
+
+                video_file = self.data_path / (name + ".npz")
+                if not video_file.exists():
+                    continue
+
+                if nframes < self.T * self.step:
+                    continue
+
+                # Load video into memory
+                try:
+                    video = np.load(str(video_file), allow_pickle=True)["data"]
+                except Exception:
+                    log.warning("Failed to load %s — skipping", video_file)
+                    continue
+
+                self.videos.append(video)
+                self.labels.append(label)
+
+                # Generate clip start indices
+                for t in range(0, nframes - self.step * (self.T - 1), self.step):
+                    self.index_map.append((index, t))
+                index += 1
+
+        if len(self.labels) == 0:
+            raise ValueError(
+                f"No NTU60 data found for split={split}. " f"Check data_path={data_path} and meta_file={meta_file}"
+            )
+
+        self._num_classes = max(self.labels) + 1
+        log.info(
+            "NTU60NpzDataset [%s] — %d videos, %d clips, %d classes",
+            split,
+            len(self.videos),
+            len(self.index_map),
+            self._num_classes,
+        )
+
+    def __len__(self) -> int:
+        return len(self.index_map)
+
+    def __getitem__(self, idx: int) -> tuple[torch.Tensor, int]:
+        index, t = self.index_map[idx]
+        video = self.videos[index]
+        label = self.labels[index]
+
+        # Sample T frames with step
+        clip = []
+        for i in range(self.T):
+            frame = video[t + i * self.step]
+            # Sub-sample or pad to N points
+            n = frame.shape[0]
+            if n > self.N:
+                r = np.random.choice(n, size=self.N, replace=False)
+            else:
+                repeat = self.N // n
+                residue = self.N % n
+                r = np.concatenate(
+                    [np.arange(n) for _ in range(repeat)] + [np.random.choice(n, size=residue, replace=False)],
+                    axis=0,
+                )
+            clip.append(frame[r, :])
+
+        clip_arr = np.stack(clip, axis=0).astype(np.float32)  # (T, N, 3)
+
+        # Scale (NTU npz point clouds are in mm×100, normalise)
+        clip_arr = _clip_normalize(clip_arr)
+
+        if self.augment and self.is_train:
+            scales = np.random.uniform(0.9, 1.1, size=3).astype(np.float32)
+            clip_arr = clip_arr * scales
+
+        return torch.from_numpy(clip_arr), label
+
+    @property
+    def num_classes(self) -> int:
+        return self._num_classes
+
+    @property
+    def class_names(self) -> list[str]:
+        return [f"A{i+1:03d}" for i in range(self._num_classes)]
