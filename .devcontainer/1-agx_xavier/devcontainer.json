@@ -4,7 +4,7 @@
   "runServices": ["agx_xavier"],
   "remoteUser": "root",
   "workspaceFolder": "/root/${localWorkspaceFolderBasename}",
-  "initializeCommand": "./run init dev agx_xavier",
+  "initializeCommand": "./.devcontainer/initialize_command.sh agx_xavier",
   "postStartCommand": ". .devcontainer/post_start_command.sh",
   "customizations": {
     "vscode": {

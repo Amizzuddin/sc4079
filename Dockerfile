@@ -61,6 +61,7 @@ ENV DEPENDENCIES_DIRECTORY=/root/Dependencies
 RUN mkdir -p ${DEPENDENCIES_DIRECTORY}
 
 ##### causal-conv1d #####
+# causal-conv1d v1.1.0 (last version supporting Python 3.8)
 WORKDIR ${DEPENDENCIES_DIRECTORY}
 # Clone and Build. NOTE: Force the version that supports Python 3.8
 RUN git clone https://github.com/Dao-AILab/causal-conv1d.git && \
@@ -79,6 +80,7 @@ RUN --mount=type=cache,id=pip,target=/root/.cache/pip \
     pip3 install . --no-build-isolation
 
 ##### mamba-ssm #####
+# mamba-ssm v1.1.1
 WORKDIR ${DEPENDENCIES_DIRECTORY}
 RUN git clone https://github.com/state-spaces/mamba.git && \
     cd mamba && \
@@ -96,7 +98,7 @@ RUN --mount=type=cache,id=pip,target=/root/.cache/pip \
     python3 -m pip install --upgrade pip && \
     # Install tokenizers FIRST using a binary wheel to avoid build-from-source bug
     python3 -m pip install --only-binary=:all: "tokenizers==0.15.2" && \
-    python3 -m pip install maturin setuptools-scm && \
+    python3 -m pip install maturin "setuptools-scm<7" && \
     python3 -m pip install "transformers==4.38.2"
 
 WORKDIR ${DEPENDENCIES_DIRECTORY}/mamba
@@ -122,13 +124,26 @@ RUN --mount=target=/var/lib/apt/lists,type=cache,id=apt \
     ros-${ROS_DISTRO}-image-transport-plugins \
     python3-colcon-common-extensions \
     python3-rosdep \
-    libqt5svg5
+    libqt5svg5 \
+    # ── Python packages bound to the system OpenCV / ROS2 ABI ──────────────── #
+    # opencv-python-headless must NOT be installed via pip:
+    #   (1) cv_bridge links against system libopencv at the C++ level —
+    #       a pip wheel mismatch causes ABI conflicts / silent data corruption.
+    #   (2) On AGX Xavier the base image ships CUDA-accelerated OpenCV via apt;
+    #       pip opencv-python-headless is CPU-only and would shadow it.
+    python3-opencv
 
 # Source the ROS distro
 RUN echo "source /opt/ros/$ROS_DISTRO/setup.bash" >> ${ROOT_DIRECTORY}/.bashrc
 RUN echo "source /usr/share/colcon_argcomplete/hook/colcon-argcomplete.bash" >> ${ROOT_DIRECTORY}/.bashrc
 RUN echo "source /usr/share/colcon_cd/function/colcon_cd.sh" >> ${ROOT_DIRECTORY}/.bashrc
 RUN echo "export _colcon_cd_root=/opt/ros/$ROS_DISTRO/" >> ${ROOT_DIRECTORY}/.bashrc
+
+# Install python packages
+COPY requirements.txt .
+COPY constraints.txt .
+RUN --mount=type=cache,id=pip,target=/root/.cache/${REPOSITORY} \
+    python3 -m pip install --upgrade -c constraints.txt -r requirements.txt
 
 WORKDIR ${WORKSPACE}
 

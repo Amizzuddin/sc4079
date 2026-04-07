@@ -151,7 +151,7 @@ execute_command(){
 }
 
 init_command(){
-    echo -e "${CYAN}Initialized workspace for development${NO_COLOR}"
+    echo -e "${CYAN}Initialized workspace for development...${NO_COLOR}"
     get_base_image
     get_image_and_tag_name
     generate_env_file
@@ -181,9 +181,9 @@ generate_env_file(){
     do
         if [ $LOOP_COUNTER -eq 0 ]; then
             # Ensure contents in ${COMPOSES}/.env is overwritten
-            echo "export ${KEY}=${ENVIRONMENTS_VARIABLES[$KEY]}" > $COMPOSES_DIRECTORY/.env
+            echo "${KEY}=${ENVIRONMENTS_VARIABLES[$KEY]}" > $COMPOSES_DIRECTORY/.env
         else
-            echo "export ${KEY}=${ENVIRONMENTS_VARIABLES[$KEY]}" >> $COMPOSES_DIRECTORY/.env
+            echo "${KEY}=${ENVIRONMENTS_VARIABLES[$KEY]}" >> $COMPOSES_DIRECTORY/.env
         fi
 
         if [  $? -ne 0 ]; then

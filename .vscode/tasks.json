@@ -16,6 +16,7 @@
         "showReuseMessage": true,
         "clear": true,
         "reveal": "always",
+        "close": true
     },
     "problemMatcher": [],
     "tasks": [
@@ -27,14 +28,16 @@
                 "-d",
                 "development.rviz"
             ],
-            // "hide": true,
-            // "presentation": {
-            //     "group": "groupA"
-            // }
-            "presentation": {
-                "clear": true,
-                "close": true
-            }
+        },
+        {
+            "label": "Launch Image Handling",
+            "type": "shell",
+            "command": "ros2",
+            "args": [
+                "launch",
+                "action_recognition",
+                "image_handling.launch.py"
+            ],
         },
         {
             "label": "Create Package",
@@ -48,7 +51,7 @@
                 "${input:getNewPackageName}"
             ],
             "options": {
-                "cwd": "${workspaceFolder}/packages"
+                "cwd": "${workspaceFolder}/ros_workspace/src"
             }
         },
         {
@@ -58,6 +61,9 @@
             "args": [
                 "./colcon_build.sh",
             ],
+            "presentation": {
+                "close": false
+            }
         },
         {
             "label": "ROS2 Multi Machine communication test",
@@ -69,11 +75,7 @@
                 "/hello_world",
                 "std_msgs/msg/String",
                 "\"data: 'Hello World'\""
-            ],
-            "presentation": {
-                "clear": true,
-                "close": true
-            }
+            ]
         }
     ],
     "inputs": [

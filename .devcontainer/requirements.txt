@@ -2,3 +2,5 @@ black
 coverage
 cpplint
 pre-commit
+pylint
+ruff

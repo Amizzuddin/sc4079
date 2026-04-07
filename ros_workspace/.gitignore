@@ -1,4 +1,3 @@
-# Ignore everything in the ros_workspace directory except for:
-*
-!.gitignore
-!src
+build
+install
+log

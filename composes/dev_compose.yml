@@ -34,3 +34,4 @@ services:
       service: base
     image: amizzuddin/realsense:foxy_0.0.2
     container_name: realsense
+    tty: true

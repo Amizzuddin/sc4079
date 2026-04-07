@@ -7,4 +7,5 @@ pre-commit install
 pre-commit run --all-files
 
 # Build ROS packages
+echo ""
 . ${WORKSPACE}/colcon_build.sh
