@@ -1,0 +1,32 @@
+# ═══════════════════════════════════════════════════════════════════════════════
+# MSR-Action3D — Action Class Mapping
+# ═══════════════════════════════════════════════════════════════════════════════
+# Maps the 1-based action index (from filename a{NN}_s{NN}_e{NN}_sdepth.bin)
+# to a human-readable action name.
+#
+# Used by:
+#   - scripts/preprocess_msr_action3d.py  (folder naming + label_map.json)
+#   - action_recognition training & inference (class_names.json)
+# ═══════════════════════════════════════════════════════════════════════════════
+
+actions:
+  1:  high_arm_wave
+  2:  horizontal_arm_wave
+  3:  hammer
+  4:  hand_catch
+  5:  forward_punch
+  6:  high_throw
+  7:  draw_x
+  8:  draw_tick
+  9:  draw_circle
+  10: hand_clap
+  11: two_hand_wave
+  12: side_boxing
+  13: bend
+  14: forward_kick
+  15: side_kick
+  16: jogging
+  17: tennis_swing
+  18: tennis_serve
+  19: golf_swing
+  20: pickup_throw

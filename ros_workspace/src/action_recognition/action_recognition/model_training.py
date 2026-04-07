@@ -14,7 +14,8 @@ Usage examples
   python scripts/train.py \\
       --config scripts/configs/action_recognition.yaml \\
       --data_source png \\
-      --data_path /data/depth_sequences
+      --data_path /data/depth_sequences \\
+      --classes_yaml dataset/config/msr_action3d_classes.yaml
 
 # Train on ROS2 bags:
   python scripts/train.py \\
@@ -78,6 +79,11 @@ def parse_args() -> argparse.Namespace:
         "--depth_topic", default="/camera/depth/image_rect_raw", help="ROS2 depth topic (rosbag source only)"
     )
 
+    p.add_argument(
+        "--classes_yaml",
+        default="",
+        help="Path to classes YAML (e.g. dataset/config/msr_action3d_classes.yaml)",
+    )
     p.add_argument("--output_dir", default="./checkpoints", help="Directory to save checkpoints and logs")
     p.add_argument("--resume", default="", help="Path to checkpoint to resume from")
     p.add_argument("--epochs", type=int, default=None, help="Override number of epochs from config")
@@ -245,8 +251,17 @@ def main() -> None:
     with open(out_dir / "config_resolved.yaml", "w") as f:
         yaml.dump(cfg, f)
 
-    # Save class names for the ROS2 node
-    class_names = getattr(train_ds, "class_names", [])
+    # Load class names — prefer explicit YAML, fall back to dataset attribute
+    class_names: list[str] = []
+    if args.classes_yaml:
+        with open(args.classes_yaml) as f:
+            classes_cfg = yaml.safe_load(f)
+        actions = classes_cfg.get("actions", {})
+        # Sort by 1-based index and extract names
+        class_names = [actions[k] for k in sorted(actions.keys())]
+        log.info(f"Loaded {len(class_names)} class names from {args.classes_yaml}")
+    if not class_names:
+        class_names = getattr(train_ds, "class_names", [])
     if class_names:
         import json
 

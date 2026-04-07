@@ -46,30 +46,24 @@ from pathlib import Path
 
 import cv2
 import numpy as np
+import yaml
 
-# MSR-Action3D has 20 action classes
-MSR_ACTION_NAMES = [
-    "high_arm_wave",  # a01
-    "horizontal_arm_wave",  # a02
-    "hammer",  # a03
-    "hand_catch",  # a04
-    "forward_punch",  # a05
-    "high_throw",  # a06
-    "draw_x",  # a07
-    "draw_tick",  # a08
-    "draw_circle",  # a09
-    "hand_clap",  # a10
-    "two_hand_wave",  # a11
-    "side_boxing",  # a12
-    "bend",  # a13
-    "forward_kick",  # a14
-    "side_kick",  # a15
-    "jogging",  # a16
-    "tennis_swing",  # a17
-    "tennis_serve",  # a18
-    "golf_swing",  # a19
-    "pickup_throw",  # a20
-]
+# ── Load action class mapping from YAML ──────────────────────────────────────
+_REPO_ROOT = Path(os.path.dirname(os.path.abspath(__file__))).parent
+_CLASSES_YAML = _REPO_ROOT / "dataset" / "config" / "msr_action3d_classes.yaml"
+
+
+def _load_action_names() -> list:
+    """Load MSR-Action3D action names from the shared YAML config."""
+    with open(_CLASSES_YAML) as f:
+        data = yaml.safe_load(f)
+    actions = data["actions"]
+    # Return as a list indexed 0..N-1 (action indices in YAML are 1-based)
+    max_idx = max(actions.keys())
+    return [actions.get(i + 1, f"action_{i + 1:02d}") for i in range(max_idx)]
+
+
+MSR_ACTION_NAMES = _load_action_names()
 
 
 def read_depth_bin(filepath: str) -> np.ndarray:
@@ -102,7 +96,10 @@ def process_one_file(args_tuple: tuple) -> str:
     # Parse action index from filename: a{NN}_s{NN}_e{NN}
     parts = stem.split("_")
     action_idx = int(parts[0][1:])  # 1-based
-    class_name = f"action_{action_idx:02d}"
+    if action_idx <= len(MSR_ACTION_NAMES):
+        class_name = MSR_ACTION_NAMES[action_idx - 1]
+    else:
+        class_name = f"action_{action_idx:02d}"
 
     # Create output directory
     seq_dir = os.path.join(output_dir, class_name, stem)
@@ -170,7 +167,7 @@ def main() -> None:
 
     # Create label_map.json (required by DepthPNGDataset)
     # Scan output_dir for class folders
-    class_dirs = sorted(d.name for d in output_dir.iterdir() if d.is_dir() and d.name.startswith("action_"))
+    class_dirs = sorted(d.name for d in output_dir.iterdir() if d.is_dir() and not d.name.startswith("."))
     label_map = {name: i for i, name in enumerate(class_dirs)}
 
     map_path = output_dir / "label_map.json"
@@ -179,9 +176,7 @@ def main() -> None:
 
     print(f"\nCreated {map_path} with {len(label_map)} classes:")
     for name, idx in label_map.items():
-        action_num = int(name.split("_")[1])
-        human_name = MSR_ACTION_NAMES[action_num - 1] if action_num <= len(MSR_ACTION_NAMES) else "unknown"
-        print(f"  {idx:2d}: {name}  ({human_name})")
+        print(f"  {idx:2d}: {name}")
 
     ok_count = sum(1 for r in results if r.startswith("OK"))
     fail_count = sum(1 for r in results if r.startswith("FAIL"))

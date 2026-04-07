@@ -1,3 +1,5 @@
 # Ignore everything in the cache directory, except for:
 *
 !.gitignore
+!config
+!config/*.yaml
