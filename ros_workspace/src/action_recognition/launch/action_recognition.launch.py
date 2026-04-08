@@ -29,6 +29,9 @@ def generate_launch_description() -> LaunchDescription:
                 parameters=[
                     {
                         "checkpoint_path": f"{get_package_share_directory('action_recognition')}/model/NTU.pth",
+                        "classes_yaml": (
+                            f"{get_package_share_directory('action_recognition')}/config/ntu_rgbd_60_classes.yaml"
+                        ),
                         "input_mode": "pointcloud",
                         "pointcloud_topic": "/camera/depth/color/points",
                         "inference_rate": 2.0,

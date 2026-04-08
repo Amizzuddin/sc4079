@@ -32,7 +32,7 @@ def generate_launch_description() -> LaunchDescription:
                 parameters=[
                     {
                         "rgb_topic": "/camera/color/image_raw",
-                        "depth_topic": "/camera/depth/image_rect",
+                        "depth_topic": "/camera/depth/image_rect_raw",
                         "detection_rate": 5.0,
                         "yolo_model": f"{get_package_share_directory('action_recognition')}/model/yolov8n.pt",
                         "yolo_confidence": 0.5,

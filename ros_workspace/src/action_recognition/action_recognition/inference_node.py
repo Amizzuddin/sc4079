@@ -95,11 +95,20 @@ logging.basicConfig(
 # ─────────────────────────────────────────────────────────────────────────────
 
 
-def load_checkpoint(checkpoint_path: str, device: torch.device) -> tuple[torch.nn.Module, dict, list[str]]:
+def load_checkpoint(
+    checkpoint_path: str,
+    device: torch.device,
+    classes_yaml: str = "",
+) -> tuple[torch.nn.Module, dict, list[str]]:
     """
     Load a trained UST-SSM checkpoint.
 
     Returns (model, config_dict, class_names).
+
+    Class name resolution (first match wins):
+      1. ``classes_yaml`` parameter (explicit YAML file)
+      2. ``class_names.json`` next to the checkpoint
+      3. Generic ``class_0``, ``class_1``, … fallback
     """
     ckpt = torch.load(checkpoint_path, map_location="cpu")
     cfg = ckpt["config"]
@@ -109,17 +118,36 @@ def load_checkpoint(checkpoint_path: str, device: torch.device) -> tuple[torch.n
     model = model.to(device)
     model.eval()
 
-    # Try to recover class names from checkpoint dir
+    num_classes = cfg.get("num_classes", 20)
     class_names: list[str] = []
-    class_names_path = Path(checkpoint_path).parent / "class_names.json"
-    if class_names_path.exists():
-        with open(class_names_path) as f:
-            class_names = json.load(f)
 
-    # Fallback: generate generic names
+    # 1. Explicit classes YAML (e.g. ntu_rgbd_60_classes.yaml)
+    if classes_yaml:
+        yaml_path = Path(classes_yaml)
+        if yaml_path.exists():
+            import yaml
+
+            with open(yaml_path) as f:
+                classes_cfg = yaml.safe_load(f)
+            actions = classes_cfg.get("actions", {})
+            class_names = [actions[k] for k in sorted(actions.keys())]
+            log.info(f"Loaded {len(class_names)} class names from {yaml_path}")
+
+    # 2. class_names.json next to checkpoint
     if not class_names:
-        num_classes = cfg.get("num_classes", 20)
+        class_names_path = Path(checkpoint_path).parent / "class_names.json"
+        if class_names_path.exists():
+            with open(class_names_path) as f:
+                class_names = json.load(f)
+            log.info(f"Loaded {len(class_names)} class names from {class_names_path}")
+
+    # 3. Fallback: generic names
+    if not class_names:
         class_names = [f"class_{i}" for i in range(num_classes)]
+        log.warning(
+            f"No class names found — using generic names (class_0 … class_{num_classes - 1}). "
+            "Set 'classes_yaml' parameter to a classes YAML file for readable labels."
+        )
 
     return model, cfg, class_names
 
@@ -269,6 +297,15 @@ class ActionRecognitionNode(Node):  # type: ignore[misc]
                 description="Inference device: 'cuda' or 'cpu'",
             ),
         )
+        self.declare_parameter(
+            "classes_yaml",
+            "",
+            ParameterDescriptor(
+                type=ParameterType.PARAMETER_STRING,
+                description="Path to classes YAML (e.g. config/ntu_rgbd_60_classes.yaml). "
+                "Overrides class names from checkpoint directory.",
+            ),
+        )
 
         # ── Read parameters ──────────────────────────────────────────────────
         checkpoint_path = self.get_parameter("checkpoint_path").value
@@ -278,6 +315,7 @@ class ActionRecognitionNode(Node):  # type: ignore[misc]
         self._confidence_threshold = self.get_parameter("confidence_threshold").value
         inference_rate = self.get_parameter("inference_rate").value
         device_str = self.get_parameter("device").value
+        classes_yaml = self.get_parameter("classes_yaml").value
 
         if not checkpoint_path:
             self.get_logger().fatal(
@@ -294,7 +332,7 @@ class ActionRecognitionNode(Node):  # type: ignore[misc]
 
         # ── Load model ───────────────────────────────────────────────────────
         self.get_logger().info(f"Loading checkpoint: {checkpoint_path}")
-        self._model, self._cfg, self._class_names = load_checkpoint(checkpoint_path, self._device)
+        self._model, self._cfg, self._class_names = load_checkpoint(checkpoint_path, self._device, classes_yaml)
         self._T = self._cfg.get("T", 8)
         self._N = self._cfg.get("N", 512)
         self._intrinsics = CameraIntrinsics.default_realsense_d435()

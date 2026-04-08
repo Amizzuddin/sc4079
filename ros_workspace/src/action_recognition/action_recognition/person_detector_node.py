@@ -278,7 +278,7 @@ class PersonDetectorNode(Node):  # type: ignore[misc]
         )
         self.declare_parameter(
             "max_persons",
-            5,
+            1,
             ParameterDescriptor(
                 type=ParameterType.PARAMETER_INTEGER,
                 description="Maximum persons to track",
@@ -671,7 +671,7 @@ class PersonDetectorNode(Node):  # type: ignore[misc]
             txt.type = Marker.TEXT_VIEW_FACING
             txt.action = Marker.ADD
             txt.pose.position.x = float(centre[0])
-            txt.pose.position.y = float(my0 - 0.05)
+            txt.pose.position.y = float(my1 + 0.05)
             txt.pose.position.z = float(mz0)
             txt.pose.orientation.w = 1.0
             txt.scale.z = 0.04

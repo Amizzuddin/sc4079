@@ -7,6 +7,10 @@
             <NetworkInterfaceAddress>eth0</NetworkInterfaceAddress>
             <!-- Must be false on mesh networks — multicast is blocked -->
             <AllowMulticast>false</AllowMulticast>
+            <!-- Maximum size of a RTPS message (bytes).  Increase for large -->
+            <!-- payloads like PointCloud2 that exceed the 64 kB UDP default -->
+            <MaxMessageSize>65500</MaxMessageSize>
+            <FragmentSize>4000</FragmentSize>
         </General>
         <Discovery>
             <!-- Unicast peers — IPs fixed via router DHCP reservation -->
@@ -16,5 +20,18 @@
             </Peers>
             <ParticipantIndex>auto</ParticipantIndex>
         </Discovery>
+        <Internal>
+            <!-- ── Large-data transport tuning ─────────────────────────── -->
+            <!-- Without these, PointCloud2 / Image topics silently fail   -->
+            <!-- over unicast because the default 1 MB buffers cannot hold -->
+            <!-- a multi-MB message's worth of fragments.                  -->
+            <SocketReceiveBufferSize min="10MB"/>
+            <SocketSendBufferSize min="5MB"/>
+            <!-- Nack delay: speed up retransmission of lost fragments -->
+            <NackDelay>20ms</NackDelay>
+            <!-- Raise the retransmit burst cap so a full frame's worth -->
+            <!-- of fragments can be retransmitted in one go             -->
+            <MaxRexmitBurstSize>2MB</MaxRexmitBurstSize>
+        </Internal>
     </Domain>
 </CycloneDDS>
