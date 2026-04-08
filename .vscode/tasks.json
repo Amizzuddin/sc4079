@@ -40,6 +40,26 @@
             ],
         },
         {
+            "label": "Launch Action Recognition Inference",
+            "type": "shell",
+            "command": "ros2",
+            "args": [
+                "launch",
+                "action_recognition",
+                "action_recognition.launch.py"
+            ],
+        },
+        {
+            "label": "Launch Action Recognition Person Detection",
+            "type": "shell",
+            "command": "ros2",
+            "args": [
+                "launch",
+                "action_recognition",
+                "person_detection.launch.py"
+            ],
+        },
+        {
             "label": "Create Package",
             "type": "shell",
             "command": "ros2",
