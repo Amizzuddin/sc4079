@@ -16,7 +16,7 @@
         "showReuseMessage": true,
         "clear": true,
         "reveal": "always",
-        "close": true
+        "close": false
     },
     "problemMatcher": [],
     "tasks": [
@@ -30,13 +30,13 @@
             ],
         },
         {
-            "label": "Launch Image Handling",
+            "label": "Execute Action Recognition Launch File",
             "type": "shell",
             "command": "ros2",
             "args": [
                 "launch",
                 "action_recognition",
-                "image_handling.launch.py"
+                "${input:getLaunchFile}"
             ],
         },
         {
@@ -83,6 +83,20 @@
             "id": "getNewPackageName",
             "type": "promptString",
             "description": "Enter Name"
+        },
+        {
+            "id": "getLaunchFile",
+            "type": "command",
+            "command": "extension.commandvariable.file.pickFile",
+            "args": {
+                "fromFolder": {
+                    "fixed": "${workspaceFolder}/ros_workspace/src/action_recognition/launch"
+                },
+                "display": "fileName",
+                "transform": {
+                    "text": "${fileBasename}"
+                }
+            }
         }
     ]
 }
