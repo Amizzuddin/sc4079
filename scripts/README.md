@@ -99,34 +99,107 @@ MSR-Action3D is small (20 classes, ~567 sequences) and may yield poor real-world
 
 The workflow loads a pre-trained MSR-Action3D backbone, replaces the classification head for 60 classes, and optionally freezes the backbone for initial epochs so only the new head is trained.
 
-### 5.1 Prepare NTU RGB+D 60 Data
+### 5.1 Download NTU RGB+D 60
 
-The training script expects pre-processed `.npz` point clouds (one per sequence) produced by the UST-SSM preprocessing pipeline.
+1. Request access and download the depth data from the [NTU RGB+D official page](https://rose1.ntu.edu.sg/dataset/actionRecognition/).
+2. You will receive one or more archives (e.g. `nturgbd_depth_s001.zip` … `nturgbd_depth_s017.zip`).
+3. Extract them so that each sequence directory sits under a common parent:
 
 ```
-ntu60npz2048/
+nturgbd_depth/
+  nturgbd_depth_s001/
+    S001C001P001R001A001/
+      MDepth-00000001.png
+      MDepth-00000002.png
+      ...
+    S001C001P001R001A002/
+      ...
+  nturgbd_depth_s002/
+    ...
+```
+
+The depth images are 512 × 424 px captured by a Kinect v2 sensor.
+
+### 5.2 Preprocess Depth ONGs → Point Cloud `.npz`
+
+The training script (`NTU60NpzDataset`) expects pre-processed `.npz` point clouds — **not** raw ONGs. Each `.npz` stores a ragged NumPy object array under key `data`, where `data[i]` is an `(M_i, 3)` float32 point cloud for frame *i*.
+
+Run the preprocessing script (once per extracted archive, or once on a parent containing all of them):
+
+```bash
+python scripts/preprocess_ntu_rgbd.py \
+    --input_dir /path/to/nturgbd_depth \
+    --output_dir /path/to/ntu60npz \
+    --num_cpu 8
+```
+
+This will:
+- Discover all `S###C###P###R###A###/` sequence directories (searches up to one level deep)
+- Back-project each depth PNG to a 3-D point cloud using Kinect v2 intrinsics
+- Save each sequence as a compressed `.npz` file
+- Generate the meta list file `ntu60.list` in the output directory
+
+**Skip already-processed sequences** — if re-run, files that already exist in `output_dir` are skipped automatically. Use `--overwrite` to force re-processing.
+
+#### Preprocessing arguments
+
+| Argument | Default | Description |
+|----------|---------|-------------|
+| `--input_dir` | *(required)* | Root directory containing NTU sequence folders |
+| `--output_dir` | *(required)* | Where to write `.npz` files and `ntu60.list` |
+| `--focal` | `365.456` | Kinect v2 focal length (px). Use `280` to match the UST-SSM reference exactly |
+| `--max_depth` | `10000` | Ignore depth pixels beyond this value (mm) |
+| `--num_cpu` | `8` | Parallel workers |
+| `--overwrite` | off | Re-process even if `.npz` already exists |
+| `--meta_only` | off | Only regenerate `ntu60.list` from existing `.npz` files (no conversion) |
+| `--meta_path` | `<output_dir>/ntu60.list` | Custom path for the meta list file |
+
+#### Processing multiple archives
+
+If the NTU data is split across several `nturgbd_depth_s###` archives, you can either:
+
+1. **Point to the parent** — the script searches one level deep:
+   ```bash
+   python scripts/preprocess_ntu_rgbd.py \
+       --input_dir /path/to/nturgbd_depth \
+       --output_dir /path/to/ntu60npz \
+       --num_cpu 8
+   ```
+
+2. **Run per archive** — existing files are skipped, then regenerate the meta list:
+   ```bash
+   for s in /path/to/nturgbd_depth_s0*/; do
+       python scripts/preprocess_ntu_rgbd.py \
+           --input_dir "$s" \
+           --output_dir /path/to/ntu60npz \
+           --num_cpu 8
+   done
+   # Regenerate a single combined meta list
+   python scripts/preprocess_ntu_rgbd.py \
+       --output_dir /path/to/ntu60npz --meta_only
+   ```
+
+#### Output layout
+
+```
+ntu60npz/
   S001C001P001R001A001.npz
   S001C001P001R001A002.npz
   ...
+  ntu60.list              ← meta file ("S001C001P001R001A001 120" per line)
 ```
 
-Each `.npz` file contains a `data` key with shape `(T_full, N, 3)` — the full spatio-temporal point cloud for one sequence.
+The meta list format is `<sequence_name> <num_frames>` per line — compatible with `NTU60NpzDataset`.
 
-You also need a **meta list file** (e.g. `ntu60.list`) that lists one `.npz` filename per line:
-
-```
-S001C001P001R001A001.npz
-S001C001P001R001A002.npz
-...
-```
+### 5.3 Cross-subject Evaluation Protocol
 
 The dataset uses the standard **NTU cross-subject** evaluation protocol:
 - **Training subjects:** 1, 2, 4, 5, 8, 9, 13, 14, 15, 16, 17, 18, 19, 25, 27, 28, 31, 34, 35, 38
 - **Validation subjects:** all others
 
-This split is applied automatically — no manual partitioning needed.
+This split is applied automatically by `NTU60NpzDataset` based on the subject ID embedded in each filename (e.g. `S001C001P001R001A001` → `P001` = subject 1 → training set) — no manual partitioning needed.
 
-### 5.2 Run Fine-tuning
+### 5.4 Run Fine-tuning
 
 First, train a base model on MSR-Action3D (Section 3), then fine-tune on NTU:
 
@@ -159,7 +232,7 @@ python -m action_recognition.model_training \
     --output_dir ./checkpoints/ntu60_finetune
 ```
 
-### 5.3 Transfer Learning Arguments
+### 5.5 Transfer Learning Arguments
 
 | Argument | Default | Description |
 |----------|---------|-------------|
@@ -170,7 +243,7 @@ python -m action_recognition.model_training \
 | `--finetune` | — | Path to pre-trained checkpoint (e.g. MSR best.pth). Loads backbone weights, skips head (shape mismatch 20→60 is handled automatically) |
 | `--freeze_backbone` | `0` | Freeze backbone for N initial epochs (only head trains). Recommended: `5`–`10` for transfer learning |
 
-### 5.4 What Happens Under the Hood
+### 5.6 What Happens Under the Hood
 
 1. **Head replacement** — The model is built with `num_classes=60`. When loading the pre-trained checkpoint (20 classes), all backbone parameters that match in shape are copied. The 2-layer classification head is skipped (shape mismatch) and initialised randomly.
 
@@ -178,7 +251,7 @@ python -m action_recognition.model_training \
 
 3. **Cross-subject split** — The `NTU60NpzDataset` automatically assigns training/validation based on the subject ID embedded in each filename (e.g. `S001C001P001R001A001` → subject `P001` = subject 1 → training set).
 
-### 5.5 Recommended Hyperparameters
+### 5.7 Recommended Hyperparameters
 
 | Setting | MSR-Action3D (base) | NTU Fine-tune |
 |---------|---------------------|---------------|
