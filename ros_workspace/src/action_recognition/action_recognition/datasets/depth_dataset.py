@@ -438,8 +438,9 @@ class NTU60NpzDataset(Dataset):
                 name = parts[0]
                 nframes = int(parts[1])
 
-                # Parse subject ID from filename: SsssC...
-                subject = int(name[1:4])
+                # Parse subject ID from filename: S###C###P###R###A###
+                #   S = setup, C = camera, P = performer (subject), R = replication, A = action
+                subject = int(name[9:12])  # P### field
                 in_train = subject in _NTU60_CROSS_SUBJECT_TRAIN
 
                 if (self.is_train and not in_train) or (not self.is_train and in_train):
