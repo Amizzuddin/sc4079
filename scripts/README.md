@@ -260,7 +260,7 @@ python -m action_recognition.model_training \
 | `freeze_backbone` | 0 | 5–10 |
 | `lr` | 0.001 | 0.001 (cosine annealed) |
 
-> **Tip:** After fine-tuning, use the NTU checkpoint for inference by pointing `--checkpoint` to `./checkpoints/ntu60_finetune/best.pth` and updating `--classes_yaml` to `dataset/config/ntu_rgbd_60_classes.yaml`.
+> **Tip:** After fine-tuning, use the NTU checkpoint for inference by setting `checkpoint_path` to `./checkpoints/ntu60_finetune/best.pth` and updating `--classes_yaml` to `dataset/config/ntu_rgbd_60_classes.yaml`.
 
 ---
 
@@ -309,30 +309,32 @@ The node supports two input modes:
 - **`pointcloud`** (default) — subscribes to `sensor_msgs/PointCloud2`
 - **`depth`** — subscribes to `sensor_msgs/Image` (16UC1 depth) and back-projects to point clouds
 
-### Show all options
+### Show all parameters
 
 ```bash
-ros2 run action_recognition inference_node -- --help
+# List all declared parameters:
+ros2 run action_recognition inference_node --ros-args -p checkpoint_path:=./checkpoints/best.pth &
+ros2 param list /action_recognition_inference
 ```
 
 ### Point cloud input (default)
 
 ```bash
-ros2 run action_recognition inference_node -- \
-    --checkpoint ./checkpoints/best.pth \
-    --pointcloud_topic /camera/depth/color/points \
-    --confidence_threshold 0.3 \
-    --inference_rate 2.0 \
-    --device cuda
+ros2 run action_recognition inference_node --ros-args \
+    -p checkpoint_path:=./checkpoints/best.pth \
+    -p pointcloud_topic:=/camera/depth/color/points \
+    -p confidence_threshold:=0.3 \
+    -p inference_rate:=2.0 \
+    -p device:=cuda
 ```
 
 ### Depth image input (fallback)
 
 ```bash
-ros2 run action_recognition inference_node -- \
-    --checkpoint ./checkpoints/best.pth \
-    --input_mode depth \
-    --depth_topic /camera/depth/image_rect_raw/viz
+ros2 run action_recognition inference_node --ros-args \
+    -p checkpoint_path:=./checkpoints/best.pth \
+    -p input_mode:=depth \
+    -p depth_topic:=/camera/depth/image_rect_raw/viz
 ```
 
 ### With a recorded bag (offline testing)
@@ -345,8 +347,8 @@ ros2 bag play /path/to/recorded_bag
 In another terminal launch the image handling pipeline + inference:
 ```bash
 ros2 launch action_recognition image_handling.launch.py &
-ros2 run action_recognition inference_node -- \
-    --checkpoint ./checkpoints/best.pth
+ros2 run action_recognition inference_node --ros-args \
+    -p checkpoint_path:=./checkpoints/best.pth
 ```
 
 ### Published topics
@@ -360,6 +362,8 @@ ros2 run action_recognition inference_node -- \
 The marker display is already configured in `development.rviz` — just open RViz with the config and it will show the **ActionRecognition** display automatically.
 
 ### Inference parameters
+
+All parameters are set via ROS2 `declare_parameter` / `get_parameter`. Override via launch file `parameters=[{...}]` or `ros2 run --ros-args -p name:=value`.
 
 | Parameter | Default | Description |
 |-----------|---------|-------------|

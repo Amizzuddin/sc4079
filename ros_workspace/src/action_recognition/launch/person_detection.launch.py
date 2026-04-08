@@ -29,19 +29,15 @@ def generate_launch_description() -> LaunchDescription:
                 executable="person_detector",
                 name="person_detector",
                 output="screen",
-                arguments=[
-                    "--rgb_topic",
-                    "/camera/color/image_raw",
-                    "--depth_topic",
-                    "/camera/depth/image_rect",
-                    "--detection_rate",
-                    "5.0",
-                    "--yolo_model",
-                    f"{get_package_share_directory('action_recognition')}/model/yolov8n.pt",
-                    "--yolo_confidence",
-                    "0.5",
-                    "--yolo_device",
-                    "cpu",
+                parameters=[
+                    {
+                        "rgb_topic": "/camera/color/image_raw",
+                        "depth_topic": "/camera/depth/image_rect",
+                        "detection_rate": 5.0,
+                        "yolo_model": f"{get_package_share_directory('action_recognition')}/model/yolov8n.pt",
+                        "yolo_confidence": 0.5,
+                        "yolo_device": "cpu",
+                    }
                 ],
             ),
         ]

@@ -120,13 +120,15 @@ def generate_launch_description() -> LaunchDescription:
             #     executable="person_detector",
             #     name="person_detector",
             #     output="screen",
-            #     arguments=[
-            #         "--rgb_topic", "/camera/color/image_raw/viz",
-            #         "--depth_topic", "/camera/depth/image_rect_raw/viz",
-            #         "--detection_rate", "5.0",
-            #         "--yolo_model", "yolov8n.pt",
-            #         "--yolo_confidence", "0.5",
-            #         "--yolo_device", "cpu",
+            #     parameters=[
+            #         {
+            #             "rgb_topic": "/camera/color/image_raw/viz",
+            #             "depth_topic": "/camera/depth/image_rect_raw/viz",
+            #             "detection_rate": 5.0,
+            #             "yolo_model": "yolov8n.pt",
+            #             "yolo_confidence": 0.5,
+            #             "yolo_device": "cpu",
+            #         }
             #     ],
             # ),
             # Node(
@@ -134,12 +136,14 @@ def generate_launch_description() -> LaunchDescription:
             #     executable="inference_node",
             #     name="action_recognition_inference",
             #     output="screen",
-            #     arguments=[
-            #         "--checkpoint", "./checkpoints/best.pth",
-            #         "--input_mode", "pointcloud",
-            #         "--pointcloud_topic", "/camera/depth/color/points",
-            #         "--inference_rate", "2.0",
-            #         "--device", "cuda",
+            #     parameters=[
+            #         {
+            #             "checkpoint_path": "./checkpoints/best.pth",
+            #             "input_mode": "pointcloud",
+            #             "pointcloud_topic": "/camera/depth/color/points",
+            #             "inference_rate": 2.0,
+            #             "device": "cuda",
+            #         }
             #     ],
             # ),
         ]

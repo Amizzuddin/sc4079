@@ -26,17 +26,14 @@ def generate_launch_description() -> LaunchDescription:
                 executable="inference_node",
                 name="action_recognition_inference",
                 output="screen",
-                arguments=[
-                    "--checkpoint",
-                    f"{get_package_share_directory('action_recognition')}/model/NTU.pth",
-                    "--input_mode",
-                    "pointcloud",
-                    "--pointcloud_topic",
-                    "/camera/depth/color/points",
-                    "--inference_rate",
-                    "2.0",
-                    "--device",
-                    "cuda",
+                parameters=[
+                    {
+                        "checkpoint_path": f"{get_package_share_directory('action_recognition')}/model/NTU.pth",
+                        "input_mode": "pointcloud",
+                        "pointcloud_topic": "/camera/depth/color/points",
+                        "inference_rate": 2.0,
+                        "device": "cuda",
+                    }
                 ],
             ),
         ]

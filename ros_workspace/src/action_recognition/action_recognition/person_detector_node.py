@@ -38,15 +38,18 @@ run on either machine.
 
 Usage
 -----
-  ros2 run action_recognition person_detector -- \\
-      --rgb_topic /camera/color/image_raw/viz \\
-      --depth_topic /camera/depth/image_rect_raw/viz
+  ros2 launch action_recognition person_detection.launch.py
 
-  ros2 run action_recognition person_detector -- --help
+  # Or with parameter overrides:
+  ros2 run action_recognition person_detector --ros-args \\
+      -p rgb_topic:=/camera/color/image_raw/viz \\
+      -p depth_topic:=/camera/depth/image_rect_raw/viz
+
+  # Show all parameters:
+  ros2 param list /person_detector
 """
 from __future__ import annotations
 
-import argparse
 import contextlib
 import json
 import logging
@@ -58,6 +61,7 @@ import numpy as np
 try:
     import rclpy
     from geometry_msgs.msg import Point, TransformStamped
+    from rcl_interfaces.msg import ParameterDescriptor, ParameterType
     from rclpy.node import Node
     from rclpy.qos import qos_profile_sensor_data
     from sensor_msgs.msg import Image
@@ -81,88 +85,6 @@ logging.basicConfig(
     level=logging.INFO,
     format="%(asctime)s [%(levelname)s] %(name)s: %(message)s",
 )
-
-
-# ─────────────────────────────────────────────────────────────────────────────
-# Argument parsing
-# ─────────────────────────────────────────────────────────────────────────────
-
-
-def parse_args() -> argparse.Namespace:
-    p = argparse.ArgumentParser(
-        description="YOLOv8 Person Detection with Depth→3D Projection",
-        formatter_class=argparse.ArgumentDefaultsHelpFormatter,
-    )
-
-    # Topics
-    p.add_argument(
-        "--rgb_topic",
-        default="/camera/color/image_raw/viz",
-        help="RGB image topic (sensor_msgs/Image)",
-    )
-    p.add_argument(
-        "--depth_topic",
-        default="/camera/depth/image_rect_raw/viz",
-        help="Aligned depth image topic (sensor_msgs/Image, 16UC1 or 32FC1)",
-    )
-
-    # Detection
-    p.add_argument(
-        "--detection_rate",
-        type=float,
-        default=5.0,
-        help="Maximum detection rate (Hz)",
-    )
-    p.add_argument(
-        "--yolo_model",
-        default="yolov8n.pt",
-        help="YOLOv8 model file (nano=fast, small/medium=accurate)",
-    )
-    p.add_argument(
-        "--yolo_confidence",
-        type=float,
-        default=0.5,
-        help="YOLO detection confidence threshold",
-    )
-    p.add_argument(
-        "--yolo_device",
-        default="cpu",
-        help="Device for YOLO inference: 'cpu', 'cuda', or 'cuda:0'",
-    )
-    p.add_argument(
-        "--max_persons",
-        type=int,
-        default=5,
-        help="Maximum persons to track",
-    )
-
-    # Camera intrinsics (RealSense D435 defaults at 640x480)
-    p.add_argument("--fx", type=float, default=381.36, help="Focal length X (pixels)")
-    p.add_argument("--fy", type=float, default=381.36, help="Focal length Y (pixels)")
-    p.add_argument("--cx", type=float, default=320.5, help="Principal point X (pixels)")
-    p.add_argument("--cy", type=float, default=240.5, help="Principal point Y (pixels)")
-    p.add_argument(
-        "--depth_scale",
-        type=float,
-        default=0.001,
-        help="Depth scale factor (0.001 for 16UC1 mm->m, 1.0 for 32FC1 in metres)",
-    )
-
-    # Depth filtering for 3D projection
-    p.add_argument(
-        "--min_depth",
-        type=float,
-        default=0.3,
-        help="Minimum valid depth (metres) — D435 minimum",
-    )
-    p.add_argument(
-        "--max_depth",
-        type=float,
-        default=4.0,
-        help="Maximum valid depth (metres)",
-    )
-
-    return p.parse_args()
 
 
 # ─────────────────────────────────────────────────────────────────────────────
@@ -300,11 +222,140 @@ def bbox_2d_to_3d(
 class PersonDetectorNode(Node):  # type: ignore[misc]
     """YOLOv8 person detection with depth→3D bounding boxes."""
 
-    def __init__(self, args: argparse.Namespace) -> None:
+    def __init__(self) -> None:
         super().__init__("person_detector")
 
-        self._args = args
         self._sensor_frame_id: str = "camera_link"
+
+        # ── Declare ROS2 parameters ──────────────────────────────────────────
+        self.declare_parameter(
+            "rgb_topic",
+            "/camera/color/image_raw/viz",
+            ParameterDescriptor(
+                type=ParameterType.PARAMETER_STRING,
+                description="RGB image topic (sensor_msgs/Image)",
+            ),
+        )
+        self.declare_parameter(
+            "depth_topic",
+            "/camera/depth/image_rect_raw/viz",
+            ParameterDescriptor(
+                type=ParameterType.PARAMETER_STRING,
+                description="Aligned depth image topic (sensor_msgs/Image, 16UC1 or 32FC1)",
+            ),
+        )
+        self.declare_parameter(
+            "detection_rate",
+            5.0,
+            ParameterDescriptor(
+                type=ParameterType.PARAMETER_DOUBLE,
+                description="Maximum detection rate (Hz)",
+            ),
+        )
+        self.declare_parameter(
+            "yolo_model",
+            "yolov8n.pt",
+            ParameterDescriptor(
+                type=ParameterType.PARAMETER_STRING,
+                description="YOLOv8 model file (nano=fast, small/medium=accurate)",
+            ),
+        )
+        self.declare_parameter(
+            "yolo_confidence",
+            0.5,
+            ParameterDescriptor(
+                type=ParameterType.PARAMETER_DOUBLE,
+                description="YOLO detection confidence threshold",
+            ),
+        )
+        self.declare_parameter(
+            "yolo_device",
+            "cpu",
+            ParameterDescriptor(
+                type=ParameterType.PARAMETER_STRING,
+                description="Device for YOLO inference: 'cpu', 'cuda', or 'cuda:0'",
+            ),
+        )
+        self.declare_parameter(
+            "max_persons",
+            5,
+            ParameterDescriptor(
+                type=ParameterType.PARAMETER_INTEGER,
+                description="Maximum persons to track",
+            ),
+        )
+        self.declare_parameter(
+            "fx",
+            381.36,
+            ParameterDescriptor(
+                type=ParameterType.PARAMETER_DOUBLE,
+                description="Focal length X (pixels)",
+            ),
+        )
+        self.declare_parameter(
+            "fy",
+            381.36,
+            ParameterDescriptor(
+                type=ParameterType.PARAMETER_DOUBLE,
+                description="Focal length Y (pixels)",
+            ),
+        )
+        self.declare_parameter(
+            "cx",
+            320.5,
+            ParameterDescriptor(
+                type=ParameterType.PARAMETER_DOUBLE,
+                description="Principal point X (pixels)",
+            ),
+        )
+        self.declare_parameter(
+            "cy",
+            240.5,
+            ParameterDescriptor(
+                type=ParameterType.PARAMETER_DOUBLE,
+                description="Principal point Y (pixels)",
+            ),
+        )
+        self.declare_parameter(
+            "depth_scale",
+            0.001,
+            ParameterDescriptor(
+                type=ParameterType.PARAMETER_DOUBLE,
+                description="Depth scale factor (0.001 for 16UC1 mm->m, 1.0 for 32FC1 in metres)",
+            ),
+        )
+        self.declare_parameter(
+            "min_depth",
+            0.3,
+            ParameterDescriptor(
+                type=ParameterType.PARAMETER_DOUBLE,
+                description="Minimum valid depth (metres)",
+            ),
+        )
+        self.declare_parameter(
+            "max_depth",
+            4.0,
+            ParameterDescriptor(
+                type=ParameterType.PARAMETER_DOUBLE,
+                description="Maximum valid depth (metres)",
+            ),
+        )
+
+        # ── Read parameters ──────────────────────────────────────────────────
+        rgb_topic = self.get_parameter("rgb_topic").value
+        depth_topic = self.get_parameter("depth_topic").value
+        detection_rate = self.get_parameter("detection_rate").value
+        yolo_model = self.get_parameter("yolo_model").value
+        self._yolo_conf = self.get_parameter("yolo_confidence").value
+        self._yolo_device = self.get_parameter("yolo_device").value
+        self._max_persons = self.get_parameter("max_persons").value
+        self._fx = self.get_parameter("fx").value
+        self._fy = self.get_parameter("fy").value
+        self._cx = self.get_parameter("cx").value
+        self._cy = self.get_parameter("cy").value
+        self._depth_scale = self.get_parameter("depth_scale").value
+        self._min_depth = self.get_parameter("min_depth").value
+        self._max_depth = self.get_parameter("max_depth").value
 
         # ── Cached latest images ─────────────────────────────────────────────
         self._latest_rgb: Optional[np.ndarray] = None
@@ -316,12 +367,10 @@ class PersonDetectorNode(Node):  # type: ignore[misc]
             self.get_logger().fatal("ultralytics is not installed. " "Install with: pip install ultralytics")
             raise SystemExit(1)
 
-        self.get_logger().info(f"Loading YOLO model: {args.yolo_model}")
-        self._yolo = YOLO(args.yolo_model)
-        self._yolo_conf = args.yolo_confidence
-        self._yolo_device = args.yolo_device
+        self.get_logger().info(f"Loading YOLO model: {yolo_model}")
+        self._yolo = YOLO(yolo_model)
         self.get_logger().info(
-            f"YOLO ready — model={args.yolo_model}, " f"conf={args.yolo_confidence}, device={args.yolo_device}"
+            f"YOLO ready — model={yolo_model}, " f"conf={self._yolo_conf}, device={self._yolo_device}"
         )
 
         # ── TF broadcaster ───────────────────────────────────────────────────
@@ -334,25 +383,23 @@ class PersonDetectorNode(Node):  # type: ignore[misc]
         # ── Subscribers ──────────────────────────────────────────────────────
         self._sub_rgb = self.create_subscription(
             Image,
-            args.rgb_topic,
+            rgb_topic,
             self._on_rgb,
             qos_profile_sensor_data,
         )
         self._sub_depth = self.create_subscription(
             Image,
-            args.depth_topic,
+            depth_topic,
             self._on_depth,
             qos_profile_sensor_data,
         )
 
         # ── Timer-driven detection ───────────────────────────────────────────
-        timer_period = 1.0 / max(args.detection_rate, 0.1)
+        timer_period = 1.0 / max(detection_rate, 0.1)
         self._timer = self.create_timer(timer_period, self._detect)
 
         self.get_logger().info(
-            f"Person detector ready — "
-            f"rgb={args.rgb_topic}, depth={args.depth_topic}, "
-            f"rate={args.detection_rate:.1f} Hz"
+            f"Person detector ready — " f"rgb={rgb_topic}, depth={depth_topic}, " f"rate={detection_rate:.1f} Hz"
         )
 
     # ── Image callbacks ──────────────────────────────────────────────────────
@@ -415,10 +462,9 @@ class PersonDetectorNode(Node):  # type: ignore[misc]
             return
 
         t0 = time.monotonic()
-        args = self._args
 
         # Determine depth scale
-        depth_scale = args.depth_scale
+        depth_scale = self._depth_scale
         if self._depth_encoding == "32FC1":
             depth_scale = 1.0  # already in metres
 
@@ -455,13 +501,13 @@ class PersonDetectorNode(Node):  # type: ignore[misc]
                 int(by1),
                 int(bx2),
                 int(by2),
-                fx=args.fx,
-                fy=args.fy,
-                cx=args.cx,
-                cy=args.cy,
+                fx=self._fx,
+                fy=self._fy,
+                cx=self._cx,
+                cy=self._cy,
                 depth_scale=depth_scale,
-                min_depth=args.min_depth,
-                max_depth=args.max_depth,
+                min_depth=self._min_depth,
+                max_depth=self._max_depth,
             )
 
             if result_3d is None:
@@ -473,7 +519,7 @@ class PersonDetectorNode(Node):  # type: ignore[misc]
 
         # Sort by depth (nearest first), limit
         persons.sort(key=lambda p: float(p["centroid"][2]))
-        persons = persons[: args.max_persons]
+        persons = persons[: self._max_persons]
 
         dt_ms = (time.monotonic() - t0) * 1000.0
 
@@ -660,19 +706,8 @@ def main(ros_args: Optional[List[str]] = None) -> None:
         )
         raise SystemExit(1)
 
-    args = parse_args()
-
-    log.info(f"RGB topic    : {args.rgb_topic}")
-    log.info(f"Depth topic  : {args.depth_topic}")
-    log.info(f"YOLO model   : {args.yolo_model}")
-    log.info(f"YOLO conf    : {args.yolo_confidence}")
-    log.info(f"YOLO device  : {args.yolo_device}")
-    log.info(f"Detect rate  : {args.detection_rate} Hz")
-    log.info(f"Depth range  : {args.min_depth}-{args.max_depth} m")
-    log.info(f"Intrinsics   : fx={args.fx}, fy={args.fy}, cx={args.cx}, cy={args.cy}")
-
     rclpy.init(args=ros_args)
-    node = PersonDetectorNode(args)
+    node = PersonDetectorNode()
     with contextlib.suppress(KeyboardInterrupt):
         rclpy.spin(node)
     node.destroy_node()

@@ -91,7 +91,7 @@ The `person_detector` node requires a YOLOv8 model file. Ultralytics **auto-down
 wget https://github.com/ultralytics/assets/releases/download/v8.3.0/yolov8n.pt
 ```
 
-Place the `.pt` file in the workspace root or pass the full path via `--yolo_model`.
+Place the `.pt` file in the workspace root or pass the full path via the `yolo_model` parameter.
 
 ---
 
@@ -114,44 +114,50 @@ Runs YOLOv8 on the RGB image to detect persons, then projects each 2D bounding b
 > cause thermal throttling under sustained dual-model load. Offloading YOLO to
 > the x86_64 machine gives Xavier 100% GPU headroom for UST-SSM inference.
 >
-> **Running on Xavier is supported.** Use `--yolo_device cpu` to keep the Xavier
+> **Running on Xavier is supported.** Set `yolo_device` to `cpu` to keep the Xavier
 > GPU free for UST-SSM. YOLOv8n on Xavier CPU runs at ~30–50 ms/frame (sufficient
 > for 5 Hz detection):
 > ```bash
 > # Single-machine setup (everything on Xavier)
-> ros2 run action_recognition person_detector -- \
->     --rgb_topic /camera/color/image_raw \
->     --depth_topic /camera/depth/image_rect_raw \
->     --yolo_device cpu
+> ros2 run action_recognition person_detector --ros-args \
+>     -p rgb_topic:=/camera/color/image_raw \
+>     -p depth_topic:=/camera/depth/image_rect_raw \
+>     -p yolo_device:=cpu
 > ```
 
 ```bash
-ros2 run action_recognition person_detector -- \
-    --rgb_topic /camera/color/image_raw/viz \
-    --depth_topic /camera/depth/image_rect_raw/viz \
-    --yolo_model yolov8n.pt \
-    --yolo_confidence 0.5 \
-    --detection_rate 5.0
+# Via launch file (recommended):
+ros2 launch action_recognition person_detection.launch.py
+
+# Or via ros2 run with parameter overrides:
+ros2 run action_recognition person_detector --ros-args \
+    -p rgb_topic:=/camera/color/image_raw/viz \
+    -p depth_topic:=/camera/depth/image_rect_raw/viz \
+    -p yolo_model:=yolov8n.pt \
+    -p yolo_confidence:=0.5 \
+    -p detection_rate:=5.0
 ```
 
-#### `person_detector` Arguments
+#### `person_detector` Parameters
 
-| Argument | Default | Description |
+All parameters are set via `declare_parameter` / `get_parameter` (same pattern as `ImageDecompressor`). Override via launch file `parameters=[{...}]` or `ros2 run --ros-args -p name:=value`.
+
+| Parameter | Default | Description |
 |---|---|---|
-| `--rgb_topic` | `/camera/color/image_raw/viz` | RGB image topic (`sensor_msgs/Image`) |
-| `--depth_topic` | `/camera/depth/image_rect_raw/viz` | Aligned depth image topic (`16UC1` or `32FC1`) |
-| `--detection_rate` | `5.0` | Maximum detection frequency (Hz) |
-| `--yolo_model` | `yolov8n.pt` | YOLOv8 weights file (`yolov8n.pt`, `yolov8s.pt`, `yolov8m.pt`) |
-| `--yolo_confidence` | `0.5` | YOLO detection confidence threshold (0.0–1.0) |
-| `--yolo_device` | `cpu` | Inference device: `cpu`, `cuda`, or `cuda:0` |
-| `--max_persons` | `5` | Maximum number of persons to track |
-| `--fx` | `381.36` | Camera focal length X (pixels) — RealSense D435 at 640×480 |
-| `--fy` | `381.36` | Camera focal length Y (pixels) |
-| `--cx` | `320.5` | Camera principal point X (pixels) |
-| `--cy` | `240.5` | Camera principal point Y (pixels) |
-| `--depth_scale` | `0.001` | Depth value → metres (`0.001` for `16UC1` mm, `1.0` for `32FC1`) |
-| `--min_depth` | `0.3` | Minimum valid depth in metres (D435 hardware minimum) |
-| `--max_depth` | `4.0` | Maximum valid depth in metres |
+| `rgb_topic` | `/camera/color/image_raw/viz` | RGB image topic (`sensor_msgs/Image`) |
+| `depth_topic` | `/camera/depth/image_rect_raw/viz` | Aligned depth image topic (`16UC1` or `32FC1`) |
+| `detection_rate` | `5.0` | Maximum detection frequency (Hz) |
+| `yolo_model` | `yolov8n.pt` | YOLOv8 weights file (`yolov8n.pt`, `yolov8s.pt`, `yolov8m.pt`) |
+| `yolo_confidence` | `0.5` | YOLO detection confidence threshold (0.0–1.0) |
+| `yolo_device` | `cpu` | Inference device: `cpu`, `cuda`, or `cuda:0` |
+| `max_persons` | `5` | Maximum number of persons to track |
+| `fx` | `381.36` | Camera focal length X (pixels) — RealSense D435 at 640×480 |
+| `fy` | `381.36` | Camera focal length Y (pixels) |
+| `cx` | `320.5` | Camera principal point X (pixels) |
+| `cy` | `240.5` | Camera principal point Y (pixels) |
+| `depth_scale` | `0.001` | Depth value → metres (`0.001` for `16UC1` mm, `1.0` for `32FC1`) |
+| `min_depth` | `0.3` | Minimum valid depth in metres (D435 hardware minimum) |
+| `max_depth` | `4.0` | Maximum valid depth in metres |
 
 #### Published Topics
 
@@ -166,25 +172,31 @@ ros2 run action_recognition person_detector -- \
 Subscribes to person detections and PointCloud2 (or depth images). For each detected person, crops the scene point cloud to the person's 3D bounding box, buffers T frames, and runs the UST-SSM model. **Designed to run on Xavier** but also works on x86_64.
 
 ```bash
-ros2 run action_recognition inference_node -- \
-    --checkpoint ./checkpoints/best.pth \
-    --input_mode pointcloud \
-    --pointcloud_topic /camera/depth/color/points \
-    --inference_rate 2.0 \
-    --device cuda
+# Via launch file (recommended):
+ros2 launch action_recognition action_recognition.launch.py
+
+# Or via ros2 run with parameter overrides:
+ros2 run action_recognition inference_node --ros-args \
+    -p checkpoint_path:=./checkpoints/best.pth \
+    -p input_mode:=pointcloud \
+    -p pointcloud_topic:=/camera/depth/color/points \
+    -p inference_rate:=2.0 \
+    -p device:=cuda
 ```
 
-#### `inference_node` Arguments
+#### `inference_node` Parameters
 
-| Argument | Default | Description |
+All parameters are set via `declare_parameter` / `get_parameter` (same pattern as `ImageDecompressor`). Override via launch file `parameters=[{...}]` or `ros2 run --ros-args -p name:=value`.
+
+| Parameter | Default | Description |
 |---|---|---|
-| `--checkpoint` | *(required)* | Path to trained `.pth` checkpoint file |
-| `--input_mode` | `pointcloud` | Input source: `pointcloud` (PointCloud2) or `depth` (Image 16UC1) |
-| `--pointcloud_topic` | `/camera/depth/color/points` | PointCloud2 topic (when `input_mode=pointcloud`) |
-| `--depth_topic` | `/camera/depth/image_rect_raw/viz` | Depth image topic (when `input_mode=depth`) |
-| `--confidence_threshold` | `0.3` | Minimum confidence to publish a prediction |
-| `--inference_rate` | `2.0` | Maximum inferences per second (Hz) |
-| `--device` | `cuda` | Inference device: `cuda` or `cpu` |
+| `checkpoint_path` | *(required)* | Path to trained `.pth` checkpoint file |
+| `input_mode` | `pointcloud` | Input source: `pointcloud` (PointCloud2) or `depth` (Image 16UC1) |
+| `pointcloud_topic` | `/camera/depth/color/points` | PointCloud2 topic (when `input_mode=pointcloud`) |
+| `depth_topic` | `/camera/depth/image_rect_raw/viz` | Depth image topic (when `input_mode=depth`) |
+| `confidence_threshold` | `0.3` | Minimum confidence to publish a prediction |
+| `inference_rate` | `2.0` | Maximum inferences per second (Hz) |
+| `device` | `cuda` | Inference device: `cuda` or `cpu` |
 
 #### Published Topics
 
@@ -258,19 +270,19 @@ Add these displays:
 ros2 launch action_recognition image_handling.launch.py
 
 # Terminal 2: Person detection (YOLOv8)
-ros2 run action_recognition person_detector -- \
-    --rgb_topic /camera/color/image_raw/viz \
-    --depth_topic /camera/depth/image_rect_raw/viz
+ros2 run action_recognition person_detector --ros-args \
+    -p rgb_topic:=/camera/color/image_raw/viz \
+    -p depth_topic:=/camera/depth/image_rect_raw/viz
 
 # Terminal 3: RViz
 rviz2 -d development.rviz
 
 # ─── On Xavier (or same machine) ────────────────────────────────
 # Terminal 4: Action recognition inference
-ros2 run action_recognition inference_node -- \
-    --checkpoint ./checkpoints/best.pth \
-    --input_mode pointcloud \
-    --device cuda
+ros2 run action_recognition inference_node --ros-args \
+    -p checkpoint_path:=./checkpoints/best.pth \
+    -p input_mode:=pointcloud \
+    -p device:=cuda
 ```
 
 ---
