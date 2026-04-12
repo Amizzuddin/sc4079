@@ -121,6 +121,7 @@ RUN --mount=target=/var/lib/apt/lists,type=cache,id=apt \
     apt-get update && apt-get install -y --no-install-recommends \
     ros-${ROS_DISTRO}-ros-base \
     ros-${ROS_DISTRO}-rviz2 \
+    ros-${ROS_DISTRO}-rqt* \
     ros-${ROS_DISTRO}-rmw-cyclonedds-cpp \
     ros-${ROS_DISTRO}-image-transport-plugins \
     python3-colcon-common-extensions \
@@ -168,7 +169,7 @@ COPY colcon_build.sh colcon_build.sh
 RUN . /opt/ros/${ROS_DISTRO}/setup.bash && ./colcon_build.sh
 
 # To automatically source ROS and colcon in new bash terminal
-RUN echo "source $ROOT_DIRECTORY/install/setup.bash" >> ${ROOT_DIRECTORY}/.bashrc
+RUN echo "source ${WORKSPACE}/ros_workspace/install/setup.bash" >> ${ROOT_DIRECTORY}/.bashrc
 
 # Add the build and remove source files (NOTE: ENV values doesnt seems to work)
 ENTRYPOINT ["/root/sc4079/entrypoint.sh"]
