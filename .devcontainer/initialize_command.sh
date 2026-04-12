@@ -37,6 +37,14 @@ attach_device() {
     usbipd.exe attach --wsl --busid "$BUSID"
 }
 
+remote_docker_compose_up() {
+    local REMOTE_USER="amiz"
+    local REMOTE_HOST="192.168.88.10"
+
+    echo "Performing remote docker-compose up on '${REMOTE_HOST}'..."
+    DOCKER_HOST=ssh://${REMOTE_USER}@${REMOTE_HOST} docker-compose -f composes/dev_compose.yml up remote_agx_xavier -d
+}
+
 
 main() {
     local SCRIPT_FILE_NAME=$1
@@ -72,6 +80,8 @@ main() {
     if ! is_device_attached; then
         attach_device
     fi
+
+    # remote_docker_compose_up
 }
 
 main $0 $1

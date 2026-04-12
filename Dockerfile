@@ -154,13 +154,25 @@ ARG ROOT_DIRECTORY
 ARG WORKSPACE
 ARG DISTRO
 
+ENV RMW_IMPLEMENTATION=rmw_cyclonedds_cpp
+ENV CYCLONEDDS_URI="file:///${WORKSPACE}/dds_config.xml"
+
 # Copy and build custom ROS packages
 COPY ros_workspace ${WORKSPACE}/ros_workspace
 COPY scripts ${WORKSPACE}/scripts
+COPY entrypoint.sh ${WORKSPACE}/entrypoint.sh
+COPY dds_config.xml ${WORKSPACE}/dds_config.xml
 COPY colcon_build.sh colcon_build.sh
+
 RUN . /opt/ros/${ROS_DISTRO}/setup.bash && ./colcon_build.sh
+
 # To automatically source ROS and colcon in new bash terminal
 RUN echo "source $ROOT_DIRECTORY/install/setup.bash" >> ${ROOT_DIRECTORY}/.bashrc
+
+# Add the build and remove source files (NOTE: ENV values doesnt seems to work)
+ENTRYPOINT ["/root/sc4079/entrypoint.sh"]
+
+CMD ["/bin/bash"]
 
 ################################################ BASE DEVELOPMENT IMAGE ################################################
 FROM base AS dev
