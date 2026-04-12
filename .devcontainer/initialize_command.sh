@@ -81,7 +81,7 @@ main() {
         attach_device
     fi
 
-    # remote_docker_compose_up
+    remote_docker_compose_up
 }
 
 main $0 $1
