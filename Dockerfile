@@ -145,7 +145,7 @@ RUN echo "export _colcon_cd_root=/opt/ros/$ROS_DISTRO/" >> ${ROOT_DIRECTORY}/.ba
 COPY requirements.txt .
 COPY constraints.txt .
 RUN --mount=type=cache,id=pip,target=/root/.cache/${REPOSITORY} \
-    python3 -m pip install --upgrade -c constraints.txt -r requirements.txt
+    python3 -m pip install --upgrade --ignore-installed -c constraints.txt -r requirements.txt
 
 WORKDIR ${WORKSPACE}
 
