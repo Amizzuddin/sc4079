@@ -16,6 +16,16 @@ services:
     depends_on:
       - camera
 
+  camera:
+    extends:
+      file: common_compose.yml
+      service: base
+    image: ${REGISTRY}/realsense:foxy_0.0.2
+    container_name: realsense
+    tty: true
+    volumes:
+      - ../dds_config.xml:/root/realsense/dds_config.xml
+
   agx_xavier:
     extends:
       file: common_compose.yml
@@ -26,12 +36,18 @@ services:
     environment:
       NVIDIA_VISIBLE_DEVICES: all
       NVIDIA_DRIVER_CAPABILITIES: all
-    # entrypoint: "bash"
 
-  camera:
-    extends:
-      file: common_compose.yml
-      service: base
-    image: amizzuddin/realsense:foxy_0.0.2
-    container_name: realsense
-    tty: true
+  remote_agx_xavier:
+    image: ${REGISTRY}/${REPOSITORY}:foxy-agx_xavier-0.0.1
+    container_name: ${REPOSITORY}_agx-xavier
+    runtime: nvidia
+    environment:
+      NVIDIA_VISIBLE_DEVICES: all
+      NVIDIA_DRIVER_CAPABILITIES: all
+    volumes:
+      - ../dds_config.xml:/root/realsense/dds_config.xml
+    command: "ros2 launch action_recognition action_recognition.launch.py"
+
+  # hello_world:
+  #   image: hello-world:latest
+  #   container_name: hello_world
