@@ -46,6 +46,8 @@ services:
       DISPLAY: ${DISPLAY:-:0} # For RVIZ2 visualization
       NVIDIA_VISIBLE_DEVICES: all
       NVIDIA_DRIVER_CAPABILITIES: all
+      LOCAL_MACHINE_IP: "192.168.88.20"
+      REMOTE_MACHINE_IP: "192.168.88.10"
     volumes:
       - /tmp/.X11-unix:/tmp/.X11-unix # For RVIZ2 visualization
     command: "ros2 launch action_recognition action_recognition.launch.py"
