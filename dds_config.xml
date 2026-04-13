@@ -11,8 +11,8 @@
         <Discovery>
             <!-- Unicast peers — IPs fixed via router DHCP reservation -->
             <Peers>
-                <Peer Address="192.168.88.20"/>  <!-- PC -->
-                <Peer Address="192.168.88.10"/>  <!-- REMOTE MACHINE -->
+                <Peer Address="${LOCAL_MACHINE_IP}"/>  <!-- PC -->
+                <Peer Address="${REMOTE_MACHINE_IP}"/>  <!-- REMOTE MACHINE -->
             </Peers>
             <ParticipantIndex>auto</ParticipantIndex>
         </Discovery>

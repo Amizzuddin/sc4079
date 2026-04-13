@@ -25,6 +25,7 @@ services:
     tty: true
     volumes:
       - ../dds_config.xml:/root/realsense/dds_config.xml
+    command: /bin/bash -c "ros2 launch realsense2_camera rs_launch.py pointcloud.enable:=true"
 
   agx_xavier:
     extends:

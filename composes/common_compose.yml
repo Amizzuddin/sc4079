@@ -13,24 +13,32 @@ services:
       - seccomp:unconfined
     cap_add:
       - ALL
+    environment:
+      DISPLAY: ${DISPLAY:-:0} # For RVIZ2 visualization
+      ROS_LOCALHOST_ONLY: 0
+      ROS_DOMAIN_ID: 0
+      LOCAL_MACHINE_IP: "192.168.88.20"
+      REMOTE_MACHINE_IP: "192.168.88.10"
 
   development:
     <<: *base_service
     image: ${IMAGE_TAG}
     working_dir: /root/${REPOSITORY}
     environment:
-      DISPLAY: ${DISPLAY:-:0} # For RVIZ2 visualization
       PRE_COMMIT_HOME: "/root/${REPOSITORY}/.devcontainer/cache/pre-commit"
       PIP_CACHE_DIR: "/root/${REPOSITORY}/.devcontainer/cache/pip"
       MYPY_CACHE_DIR: "/root/src/${REPOSITORY}/.devcontainer/cache/mypy"
-      ROS_LOCALHOST_ONLY: 0
       RMW_IMPLEMENTATION: rmw_cyclonedds_cpp
       CYCLONEDDS_URI: "file:///root/${REPOSITORY}/dds_config.xml"
+      # For some reason this is not properly set in devcontainer e
+      ROS_DOMAIN_ID: 0
+      LOCAL_MACHINE_IP: "192.168.88.20"
+      REMOTE_MACHINE_IP: "192.168.88.10"
     volumes:
       - /usr/local/share/ca-certificates:/usr/local/share/ca-certificates
       - /etc/ssl/certs:/etc/ssl/certs
       - $HOME/.ssh:/root/.ssh
       - $HOME/.gitconfig:/etc/.gitconfig
       - ..:/root/${REPOSITORY}
-      - /tmp/.X11-unix:/tmp/.X11-unix # For RVIZ2 visualization
       - /var/run/docker.sock:/var/run/docker.sock
+      # - /tmp/.X11-unix:/tmp/.X11-unix # For RVIZ2 visualization not applicable for VScode v1.114 onwards
