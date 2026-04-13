@@ -30,16 +30,6 @@
             ],
         },
         {
-            "label": "Execute Action Recognition Launch File",
-            "type": "shell",
-            "command": "ros2",
-            "args": [
-                "launch",
-                "action_recognition",
-                "${input:getLaunchFile}"
-            ],
-        },
-        {
             "label": "Launch Action Recognition Inference",
             "type": "shell",
             "command": "ros2",
@@ -57,6 +47,16 @@
                 "launch",
                 "action_recognition",
                 "person_detection.launch.py"
+            ],
+        },
+        {
+            "label": "Execute RQT Graph",
+            "type": "shell",
+            "command": "ros2",
+            "args": [
+                "run",
+                "rqt_graph",
+                "rqt_graph"
             ],
         },
         {
@@ -97,6 +97,17 @@
                 "\"data: 'Hello World'\""
             ]
         }
+        // NOTE: This wont work when attempt to launch 2 different launch files on a same task.
+        // {
+        //     "label": "Execute Action Recognition Launch File",
+        //     "type": "shell",
+        //     "command": "ros2",
+        //     "args": [
+        //         "launch",
+        //         "action_recognition",
+        //         "${input:getLaunchFile}"
+        //     ],
+        // },
     ],
     "inputs": [
         {

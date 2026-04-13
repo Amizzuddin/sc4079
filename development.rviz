@@ -114,10 +114,10 @@ Visualization Manager:
         Value: /camera/color/image_raw/viz
       Value: false
       Visibility:
-        "": true
         ActionRecognition: true
         CompressedDepth: true
         Grid: true
+        MarkerArray: true
         PointCloud2: true
         RawColor: true
         RawDepth: true
@@ -137,10 +137,10 @@ Visualization Manager:
         Value: /camera/depth/image_rect_raw/viz
       Value: false
       Visibility:
-        "": true
         ActionRecognition: true
         CompressedCamera: true
         Grid: true
+        MarkerArray: true
         PointCloud2: true
         RawColor: true
         RawDepth: true
@@ -150,14 +150,14 @@ Visualization Manager:
     - Alpha: 1
       Autocompute Intensity Bounds: true
       Autocompute Value Bounds:
-        Max Value: 2.776089906692505
-        Min Value: -1.1945456266403198
+        Max Value: 10
+        Min Value: -10
         Value: true
       Axis: Z
       Channel Name: intensity
       Class: rviz_default_plugins/PointCloud2
       Color: 255; 255; 255
-      Color Transformer: Intensity
+      Color Transformer: RGB8
       Decay Time: 0
       Enabled: true
       Invert Rainbow: false
@@ -168,7 +168,7 @@ Visualization Manager:
       Name: PointCloud2
       Position Transformer: XYZ
       Selectable: true
-      Size (Pixels): 1
+      Size (Pixels): 2
       Size (m): 0.009999999776482582
       Style: Points
       Topic:
@@ -184,7 +184,7 @@ Visualization Manager:
       Enabled: true
       Name: ActionRecognition
       Namespaces:
-        action_recognition: true
+        {}
       Topic:
         Depth: 5
         Durability Policy: Volatile
@@ -196,7 +196,7 @@ Visualization Manager:
       Enabled: true
       Name: MarkerArray
       Namespaces:
-        person_detection: true
+        {}
       Topic:
         Depth: 5
         Durability Policy: Volatile
@@ -247,25 +247,25 @@ Visualization Manager:
   Views:
     Current:
       Class: rviz_default_plugins/Orbit
-      Distance: 2.227752923965454
+      Distance: 1.6579680442810059
       Enable Stereo Rendering:
         Stereo Eye Separation: 0.05999999865889549
         Stereo Focal Distance: 1
         Swap Stereo Eyes: false
         Value: false
       Focal Point:
-        X: 0.01908450946211815
-        Y: -0.32199186086654663
-        Z: 0.0946071594953537
+        X: 0.014591474086046219
+        Y: -0.1274271458387375
+        Z: 0.08498051017522812
       Focal Shape Fixed Size: true
       Focal Shape Size: 0.05000000074505806
       Invert Z Axis: false
       Name: Current View
       Near Clip Distance: 0.009999999776482582
-      Pitch: 0.010398469865322113
+      Pitch: -0.0046015540137887
       Target Frame: <Fixed Frame>
       Value: Orbit (rviz)
-      Yaw: 3.1254029273986816
+      Yaw: 3.115403413772583
     Saved: ~
 Window Geometry:
   CompressedCamera:
@@ -289,5 +289,5 @@ Window Geometry:
   Views:
     collapsed: false
   Width: 1988
-  X: 821
-  Y: 164
+  X: 793
+  Y: 289
